@@ -1,0 +1,68 @@
+[package]
+name = "support"
+version = "1.0.0"
+description = "Private desktop dictation and AI text workspace"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+
+[lib]
+name = "support_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+# The application is a native process; no application server is started.
+tauri = { version = "=2.12.5", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4"] }
+# Without default features 0.8 has no runtime backend; platform-tokio provides the
+# UDP/TCP/TLS transports used here. WebSocket support is not compiled in.
+rsipstack = { version = "~0.8.0", default-features = false, features = ["platform-tokio", "rustls", "srv_lookup"] }
+phonenumber = "=0.3.10"
+chrono-tz = "0.10"
+async-trait = "0.1"
+tracing = "0.1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pki-types = { version = "1", features = ["alloc"] }
+
+# Provider requests use the shared Rust AI library exclusively.
+ai = "=0.8.0"
+zeroize = "1.9"
+
+# Audio stays in bounded memory buffers, including during inference.
+cpal = "0.18.2"
+rubato = "5.0.1"
+rtrb = "0.4.1"
+whisper-rs = { version = "0.16.0", default-features = false }
+
+# Text payloads are encrypted before they are written to the local database.
+# fallible_uint keeps the checked u64/usize column conversions used by the store.
+rusqlite = { version = "0.41.1", features = ["bundled", "fallible_uint"] }
+aes-gcm = "0.11.1"
+# The default v1 feature selects the macOS keychain, Windows Credential Manager,
+# or Linux Secret Service store; existing keyring 3 entries keep their identifiers.
+keyring = "4.2.0"
+sha2 = "0.11.1"
+argon2 = "0.6.0"
+lettre = { version = "=0.11.23", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
+tempfile = "3"
+
+[features]
+isolated-workspace = []
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

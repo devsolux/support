@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const read = (name) => readFile(join(root, name), 'utf8');
+const pkg = JSON.parse(await read('package.json'));
+const config = JSON.parse(await read('src-tauri/tauri.conf.json'));
+const cargo = await read('src-tauri/Cargo.toml');
+assert.equal(pkg.name, 'support');
+assert.equal(pkg.version, '1.0.0');
+assert.equal(config.productName, 'Support');
+assert.equal(config.version, pkg.version);
+assert.equal(config.identifier, 'com.support.desktop');
+assert.match(cargo, /name\s*=\s*"support"/);
+assert.match(cargo, /version\s*=\s*"1\.0\.0"/);
+assert.match(cargo, /^ai\s*=\s*"=\d+\.\d+\.\d+"/m);
+assert.equal(pkg.scripts.dev, 'vite');
+assert.equal(config.build.beforeDevCommand, 'pnpm dev');
+assert.equal(config.build.devUrl, 'http://localhost:1420');
+assert.equal(pkg.scripts['desktop:dev'], 'tauri dev -- --locked');
+assert.equal(pkg.engines.node, '>=24');
+assert.equal(config.app.windows.length, 1);
+assert.equal(config.app.windows[0].label, 'main');
+assert.ok(config.app.security.csp.includes('connect-src ipc: http://ipc.localhost'));
+assert.ok(!config.app.security.csp.includes('https:'));
+const capabilities = JSON.parse(await read('src-tauri/capabilities/main.json'));
+assert.deepEqual(capabilities.windows, ['main']);
+assert.ok(!capabilities.permissions.some((permission) => /^(http|shell|fs|opener):/.test(permission)));
+
+const locales = ['en', 'de', 'tr', 'es', 'fr', 'uk', 'ru'];
+const reference = JSON.parse(await read('src/locales/en.json'));
+const keys = Object.keys(reference).sort();
+const placeholders = (value) => [...value.matchAll(/\{([a-zA-Z_][\w]*)\}/g)].map((match) => match[1]).sort();
+for (const locale of locales) {
+  const messages = JSON.parse(await read(`src/locales/${locale}.json`));
+  assert.deepEqual(Object.keys(messages).sort(), keys, `Message keys differ: ${locale}`);
+  for (const key of keys) {
+    assert.equal(typeof messages[key], 'string');
+    assert.ok(messages[key].trim().length > 0, `${locale}.${key} is empty`);
+    assert.deepEqual(
+      placeholders(messages[key]),
+      placeholders(reference[key]),
+      `Placeholders differ: ${locale}.${key}`,
+    );
+  }
+}
+
+const ignored = new Set(['node_modules', 'target', 'dist', '.git', 'gen', 'test-results', 'playwright-report']);
+async function files(directory) {
+  const output = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (ignored.has(entry.name)) continue;
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) output.push(...(await files(path)));
+    else output.push(path);
+  }
+  return output;
+}
+const sourcePaths = (await files(join(root, 'src'))).filter((path) => /\.(ts|vue)$/.test(path));
+const frontend = (await Promise.all(sourcePaths.map((path) => readFile(path, 'utf8')))).join('\n');
+assert.ok(!/\b(?:fetch|WebSocket|XMLHttpRequest)\s*\(/.test(frontend), 'The WebView must not make network requests.');
+assert.ok(!/\b(?:localStorage|sessionStorage)\b/.test(frontend), 'Browser persistence is not allowed.');
+assert.ok(!/v-html\s*=/.test(frontend), 'Generated text must be rendered as text.');
+const nativePaths = (await files(join(root, 'src-tauri/src'))).filter((path) => path.endsWith('.rs'));
+const native = (await Promise.all(nativePaths.map((path) => readFile(path, 'utf8')))).join('\n');
+assert.ok(
+  !/\b(?:dotenv|dotenvy|loadEnv)\b|import\.meta\.env|process\.env/.test(frontend),
+  'Frontend settings cannot use environment configuration.',
+);
+assert.ok(
+  !/std::env::(?:var|var_os)\s*\(|(?:option_)?env!\(\s*"(?:SIP_|SUPPORT_|VITE_)/.test(native),
+  'Native settings cannot use environment configuration.',
+);
+assert.match(await read('vite.config.ts'), /envDir:\s*false/);
+assert.match(await read('vite.config.ts'), /envPrefix:\s*\[\]/);
+const handlers = await read('src-tauri/src/lib.rs');
+const commands = native;
+const declarations = [...native.matchAll(/#\[tauri::command\]\s*pub (?:async )?fn ([a-z_]+)\(/g)].map(
+  (match) => match[1],
+);
+assert.equal(new Set(declarations).size, declarations.length, 'Native command identifiers must be unique.');
+for (const name of declarations)
+  assert.match(handlers, new RegExp(`::${name}\\b`), `Native command is not registered: ${name}`);
+for (const name of ['export_backup', 'restore_backup'])
+  assert.ok(declarations.includes(name), `Missing backup command: ${name}`);
+for (const match of frontend.matchAll(/\bt\(\s*['"]([a-zA-Z_][a-zA-Z_0-9]*)['"]/g))
+  assert.ok(Object.hasOwn(reference, match[1]), `Untranslated UI label: ${match[1]}`);
+for (const key of [
+  'in_progress',
+  'open',
+  'resolved',
+  'pending',
+  'sending',
+  'submitted',
+  'delivery_unknown',
+  'failed',
+  'held',
+  'cancelled',
+  'information_request',
+  'quote_request',
+  'booking_request',
+  'order_request',
+  'complaint',
+  'technical_support',
+  'callback_request',
+  'other',
+  'trayOpen',
+  'trayRecord',
+  'textFiles',
+  'speechModelFiles',
+  'encryptedBackupFiles',
+])
+  assert.ok(Object.hasOwn(reference, key), `Missing stable label: ${key}`);
+assert.ok(!/HttpServer|axum::Router|actix_web::/.test(native), 'No application API server is allowed.');
+assert.equal((await read('.nvmrc')).trim(), (await read('.node-version')).trim(), 'Node pins must match.');
+for (const path of sourcePaths) {
+  const text = await readFile(path, 'utf8');
+  for (const match of text.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
+    const target = join(dirname(path), match[1]);
+    const candidates = [target, `${target}.ts`, `${target}.vue`, `${target}.json`];
+    assert.ok(
+      candidates.some((candidate) => existsSync(candidate)),
+      `Missing relative import in ${relative(root, path)}: ${match[1]}`,
+    );
+  }
+}
+
+const invokeNames = [...frontend.matchAll(/\binvoke(?:<[^;]*?>)?\s*\(\s*['"]([a-z_]+)['"]/g)].map((match) => match[1]);
+for (const name of new Set(invokeNames))
+  assert.match(commands, new RegExp(`pub (?:async )?fn ${name}\\(`), `Missing native command: ${name}`);
+const allFiles = await files(root);
+const oldNames = [
+  ['voice', 'to', 'text'].join('-'),
+  ['Voice', '2Text'].join(''),
+  ['Voice', 'Text'].join(''),
+  ['CC', 'AI'].join(''),
+];
+for (const path of allFiles) {
+  const name = relative(root, path);
+  assert.ok(!/\.(wav|mp3|ogg|flac|m4a)$/i.test(name), `Audio files must not be shipped: ${name}`);
+  if (/\.(?:ts|vue|rs|toml|json|md|yml|mjs|html|plist)$/.test(path)) {
+    // NFKC also catches full-width spellings that a plain text replacement misses.
+    const text = (await readFile(path, 'utf8')).normalize('NFKC').toLowerCase();
+    for (const oldName of oldNames)
+      assert.ok(!text.includes(oldName.toLowerCase()), `Unexpected product identifier in ${name}`);
+  }
+}
+console.log(
+  `Support project checks passed: version, desktop configuration, ${locales.length} locales × ${keys.length} messages, ${declarations.length} native command registrations, and source boundaries.`,
+);

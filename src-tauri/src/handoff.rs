@@ -1,0 +1,444 @@
+use crate::{
+    core::AppCore,
+    domain::now_ms,
+    error::{AppError, AppResult},
+    storage::Store,
+    workbench::{
+        self, Delivery, DeliveryState, Integrations, ReviewEvent, SmtpSecurity, SmtpSettings,
+        Ticket,
+    },
+};
+use lettre::{
+    Message, SmtpTransport, Transport, address::Envelope, message::header::ContentType,
+    transport::smtp::authentication::Credentials,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
+use tauri::Emitter;
+
+pub fn secret_name(settings: &SmtpSettings) -> String {
+    let identity = format!(
+        "{}\0{}\0{:?}\0{}\0{}",
+        settings.host, settings.port, settings.security, settings.username, settings.from
+    );
+    format!(
+        "smtp-{}",
+        crate::domain::hex(&Sha256::digest(identity.as_bytes()))
+    )
+}
+
+pub fn transport(settings: &SmtpSettings) -> AppResult<SmtpTransport> {
+    settings.validate()?;
+    if !settings.enabled {
+        return Err(AppError::new(
+            "smtp_disabled",
+            "Enable SMTP in the desktop connection settings.",
+        ));
+    }
+    let builder = match settings.security {
+        SmtpSecurity::Tls => SmtpTransport::relay(&settings.host),
+        SmtpSecurity::Starttls => SmtpTransport::starttls_relay(&settings.host),
+    }
+    .map_err(|_| AppError::new("smtp_tls", "The SMTP TLS configuration is invalid."))?;
+    let mut builder = builder
+        .port(settings.port)
+        .timeout(Some(Duration::from_secs(20)));
+    if !settings.username.is_empty() {
+        let password = crate::secrets::read_secret(&secret_name(settings))?;
+        builder = builder.credentials(Credentials::new(
+            settings.username.clone(),
+            password.to_string(),
+        ));
+    }
+    Ok(builder.build())
+}
+
+pub fn queue(store: &Store, id: &str, expected_revision: i64) -> AppResult<()> {
+    store.transaction(|store| {
+        let mut ticket: Ticket = store
+            .record("tickets", id)?
+            .ok_or_else(|| AppError::new("ticket_missing", "The ticket no longer exists."))?;
+        if ticket.revision != expected_revision {
+            return Err(AppError::new(
+                "conflict",
+                "The ticket changed. Review its current revision.",
+            ));
+        }
+        if ticket.queued {
+            return Err(AppError::new(
+                "already_queued",
+                "This ticket revision already has handoff operations.",
+            ));
+        }
+        if ticket.history.len() >= 200 {
+            return Err(workbench::limit_error());
+        }
+        if !ticket.reviewed || !ticket.review_reasons.is_empty() {
+            return Err(AppError::new(
+                "review_required",
+                "Review the report and resolve blocking reasons before approving handoff.",
+            ));
+        }
+        let config = workbench::integrations(store)?;
+        config.validate()?;
+        if !config.smtp.enabled {
+            return Err(AppError::new(
+                "smtp_disabled",
+                "Configure and enable SMTP before approving handoff.",
+            ));
+        }
+        let mut grouped =
+            std::collections::BTreeMap::<String, Vec<&workbench::IntakeRequest>>::new();
+        for request in &ticket.requests {
+            let destination = config.destination(&request.category).ok_or_else(|| {
+                AppError::new(
+                    "route_missing",
+                    "No approved department or fallback matches a request.",
+                )
+            })?;
+            grouped
+                .entry(destination.id.clone())
+                .or_default()
+                .push(request);
+        }
+        let mut jobs = Vec::new();
+        for (department_id, requests) in grouped {
+            let department = config
+                .departments
+                .iter()
+                .find(|item| item.id == department_id)
+                .ok_or_else(|| AppError::new("route_missing", "The route no longer exists."))?;
+            let locale = &ticket.report_language;
+            let short_id: String = ticket.id.chars().take(8).collect();
+            let subject = format!(
+                "Support · {} · {}",
+                crate::native_locale::text(locale, "ticket"),
+                short_id
+            );
+            let mut body = format!(
+                "{}\n{}: {}\n{}: {}\n\n",
+                crate::native_locale::text(locale, "handoffNotice"),
+                crate::native_locale::text(locale, "ticket"),
+                ticket.id,
+                crate::native_locale::text(locale, "department"),
+                department.name
+            );
+            for request in requests {
+                body.push_str(&format!(
+                    "{}\n{}\n\n{}:\n{}\n\n",
+                    crate::native_locale::text(locale, &request.category),
+                    request.summary,
+                    crate::native_locale::text(locale, "sourceQuote"),
+                    request.statement
+                ));
+            }
+            // Delivery records must remain importable through the bounded backup format.
+            crate::domain::validate_text(&body, crate::domain::MAX_TEXT_BYTES)?;
+            for (kind, recipient) in department
+                .to
+                .iter()
+                .map(|value| ("to", value))
+                .chain(department.cc.iter().map(|value| ("cc", value)))
+            {
+                let operation_id = uuid::Uuid::new_v4().to_string();
+                jobs.push(Delivery {
+                    id: operation_id.clone(),
+                    ticket_id: ticket.id.clone(),
+                    department_id: department.id.clone(),
+                    department: department.name.clone(),
+                    recipient: recipient.clone(),
+                    recipient_kind: kind.into(),
+                    state: DeliveryState::Pending,
+                    attempts: 0,
+                    next_attempt: now_ms(),
+                    created_at: now_ms(),
+                    updated_at: now_ms(),
+                    message_id: format!("<support.{operation_id}@support.local>"),
+                    error_code: None,
+                    smtp: config.smtp.clone(),
+                    audience_to: department.to.clone(),
+                    audience_cc: department.cc.clone(),
+                    subject: subject.clone(),
+                    body: body.clone(),
+                });
+            }
+        }
+        if store.records::<Delivery>("deliveries")?.len() + jobs.len() > workbench::MAX_RECORDS {
+            return Err(workbench::limit_error());
+        }
+        for job in jobs {
+            store.insert_record("deliveries", &job.id, &job)?;
+        }
+        ticket.queued = true;
+        ticket.revision = workbench::next_revision(ticket.revision)?;
+        ticket.updated_at = now_ms();
+        ticket.history.push(ReviewEvent {
+            at: now_ms(),
+            action: "handoff_approved".into(),
+            reason: "The local operator approved the displayed recipient and text snapshots."
+                .into(),
+        });
+        store.save_record("tickets", &ticket.id, &ticket)
+    })
+}
+
+pub fn authorized(job: &Delivery, config: &Integrations) -> bool {
+    config.smtp.enabled
+        && job.smtp.same_account(&config.smtp)
+        && config.departments.iter().any(|department| {
+            department.id == job.department_id
+                && department.enabled
+                && job
+                    .audience_to
+                    .iter()
+                    .chain(&job.audience_cc)
+                    .all(|recipient| {
+                        department.to.contains(recipient) || department.cc.contains(recipient)
+                    })
+        })
+}
+
+pub fn require_reviewed_intake(store: &Store, job: &Delivery) -> AppResult<()> {
+    let ticket: Option<Ticket> = store.record("tickets", &job.ticket_id)?;
+    if !ticket
+        .is_some_and(|ticket| ticket.queued && ticket.reviewed && ticket.review_reasons.is_empty())
+    {
+        return Err(AppError::new(
+            "review_required",
+            "Review the restored intake evidence before retrying its handoff.",
+        ));
+    }
+    Ok(())
+}
+
+fn message(job: &Delivery) -> AppResult<Message> {
+    let mut builder = Message::builder()
+        .from(job.smtp.from.parse().map_err(AppError::internal)?)
+        .subject(&job.subject)
+        .message_id(Some(job.message_id.clone()))
+        .header(ContentType::TEXT_PLAIN);
+    for recipient in &job.audience_to {
+        builder = builder.to(recipient.parse().map_err(AppError::internal)?);
+    }
+    for recipient in &job.audience_cc {
+        builder = builder.cc(recipient.parse().map_err(AppError::internal)?);
+    }
+    // One envelope per recipient makes partial submission and retries independently observable.
+    let envelope = Envelope::new(
+        Some(job.smtp.from.parse().map_err(AppError::internal)?),
+        vec![job.recipient.parse().map_err(AppError::internal)?],
+    )
+    .map_err(AppError::internal)?;
+    builder
+        .envelope(envelope)
+        .body(job.body.clone())
+        .map_err(AppError::internal)
+}
+
+pub fn recover(store: &Store) -> AppResult<()> {
+    store.transaction(|store| {
+        for mut job in store.records::<Delivery>("deliveries")? {
+            if job.state == DeliveryState::Sending {
+                job.state = DeliveryState::DeliveryUnknown;
+                job.error_code = Some("process_interrupted".into());
+                job.updated_at = now_ms();
+                store.save_record("deliveries", &job.id, &job)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn notify(app: &tauri::AppHandle, core: &AppCore) {
+    if let Ok(revision) = core.with_store(Store::workbench_revision) {
+        let _ = app.emit_to("main", "support:workbench", revision);
+    }
+}
+
+struct DispatchGuard(Arc<AppCore>);
+impl Drop for DispatchGuard {
+    fn drop(&mut self) {
+        self.0.dispatching.store(false, Ordering::Release);
+    }
+}
+
+fn dispatch_one(core: &Arc<AppCore>, app: &tauri::AppHandle) -> AppResult<()> {
+    let mut job = {
+        let _gate = core.operations.lock().map_err(AppError::internal)?;
+        if core.quitting.load(Ordering::Acquire)
+            || core.recorder.snapshot().is_active()
+            || core.dispatching.load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
+        let candidate = core.with_store(|store| {
+            let mut jobs: Vec<Delivery> = store.records("deliveries")?;
+            jobs.sort_by_key(|item| (item.next_attempt, item.created_at, item.id.clone()));
+            Ok(jobs
+                .into_iter()
+                .find(|item| item.state == DeliveryState::Pending && item.next_attempt <= now_ms()))
+        })?;
+        let Some(mut job) = candidate else {
+            return Ok(());
+        };
+        if let Err(error) = core.with_store(|store| require_reviewed_intake(store, &job)) {
+            if error.code != "review_required" {
+                return Err(error);
+            }
+            job.state = DeliveryState::Held;
+            job.error_code = Some("review_required".into());
+            job.updated_at = now_ms();
+            core.with_store(|store| store.save_record("deliveries", &job.id, &job))?;
+            notify(app, core);
+            return Ok(());
+        }
+        let config = core.with_store(workbench::integrations)?;
+        if !authorized(&job, &config) {
+            job.state = DeliveryState::Held;
+            job.error_code = Some("authorization_changed".into());
+            job.updated_at = now_ms();
+            core.with_store(|store| store.save_record("deliveries", &job.id, &job))?;
+            notify(app, core);
+            return Ok(());
+        }
+        job.state = DeliveryState::Sending;
+        job.attempts = job
+            .attempts
+            .checked_add(1)
+            .ok_or_else(workbench::limit_error)?;
+        job.updated_at = now_ms();
+        core.with_store(|store| store.save_record("deliveries", &job.id, &job))?;
+        core.dispatching.store(true, Ordering::Release);
+        job
+    };
+    let _guard = DispatchGuard(core.clone());
+    notify(app, core);
+    match transport(&job.smtp).and_then(|transport| Ok((transport, message(&job)?))) {
+        Err(error) => {
+            job.state = DeliveryState::Held;
+            job.error_code = Some(error.code.into());
+        }
+        // Connect, TLS and authentication finish before any message data is sent, so a
+        // failure there is a known non-delivery, not an ambiguous "delivery unknown".
+        Ok((transport, message)) => match transport.test_connection() {
+            Ok(true) => apply_submission_result(&mut job, transport.send(&message)),
+            result => apply_preflight_failure(&mut job, result.err()),
+        },
+    }
+    job.updated_at = now_ms();
+    core.with_store(|store| store.save_record("deliveries", &job.id, &job))?;
+    notify(app, core);
+    Ok(())
+}
+
+pub fn start_worker(core: Arc<AppCore>, app: tauri::AppHandle) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("support-handoff".into())
+        .spawn(move || {
+            while !core.quitting.load(Ordering::Acquire) {
+                if dispatch_one(&core, &app).is_err() {
+                    // A failed durable receipt write leaves 'sending' in storage for explicit recovery.
+                    let _ = core.with_store(recover);
+                    notify(&app, &core);
+                }
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        })
+        .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn smtp_credentials_are_bound_to_the_account() {
+        let first = SmtpSettings {
+            host: "smtp.example.com".into(),
+            username: "one".into(),
+            ..Default::default()
+        };
+        let second = SmtpSettings {
+            username: "two".into(),
+            ..first.clone()
+        };
+        assert_ne!(secret_name(&first), secret_name(&second));
+        assert!(!first.same_account(&second));
+    }
+    #[test]
+    fn one_source_revision_cannot_be_queued_twice() {
+        let store = Store::open(std::path::Path::new(":memory:"), &[7; 32]).unwrap();
+        let mut note = store.create_note().unwrap();
+        note.text = "Send a quote.".into();
+        let note = store.update_note(note, 0).unwrap();
+        let mut ticket = workbench::create_ticket(
+            &store,
+            workbench::CreateTicket {
+                note_id: note.id,
+                note_revision: note.revision,
+                report_language: "en".into(),
+                requests: vec![workbench::IntakeRequest {
+                    category: "quote_request".into(),
+                    statement: "Send a quote.".into(),
+                    summary: "A quote is requested.".into(),
+                }],
+            },
+        )
+        .unwrap();
+        ticket.queued = true;
+        store.save_record("tickets", &ticket.id, &ticket).unwrap();
+        assert_eq!(
+            queue(&store, &ticket.id, ticket.revision).unwrap_err().code,
+            "already_queued"
+        );
+    }
+}
+
+fn apply_submission_result(
+    job: &mut Delivery,
+    result: Result<lettre::transport::smtp::response::Response, lettre::transport::smtp::Error>,
+) {
+    match result {
+        Ok(_) => {
+            job.state = DeliveryState::Submitted;
+            job.error_code = None;
+        }
+        Err(error) if error.is_transient() => retry_later(job, "smtp_rejected_transient"),
+        Err(error) if error.is_permanent() => {
+            job.state = DeliveryState::Failed;
+            job.error_code = Some("smtp_rejected_permanent".into());
+        }
+        Err(_) => {
+            // An I/O error may happen after DATA acceptance. Never retry that ambiguity automatically.
+            job.state = DeliveryState::DeliveryUnknown;
+            job.error_code = Some("smtp_completion_unknown".into());
+        }
+    }
+}
+
+fn retry_later(job: &mut Delivery, code: &str) {
+    job.state = if job.attempts < 5 {
+        DeliveryState::Pending
+    } else {
+        DeliveryState::Failed
+    };
+    job.error_code = Some(code.into());
+    job.next_attempt = now_ms() + (30_000_i64 * 2_i64.pow(job.attempts.min(8))).min(3_600_000);
+}
+
+// Nothing was transmitted: unreachable or misconfigured servers get the bounded automatic
+// retry budget instead of an operator-acknowledged duplicate risk.
+fn apply_preflight_failure(job: &mut Delivery, error: Option<lettre::transport::smtp::Error>) {
+    if error.as_ref().is_some_and(|error| error.is_permanent()) {
+        job.state = DeliveryState::Failed;
+        job.error_code = Some("smtp_rejected_permanent".into());
+    } else {
+        retry_later(job, "smtp_unreachable");
+    }
+}
+
+#[cfg(test)]
+#[path = "../test-support/smtp.rs"]
+mod smtp_tests;

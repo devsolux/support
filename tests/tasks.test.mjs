@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as toml } from 'smol-toml';
+import { parsePnpmLock, validateLocks } from '../scripts/check-lockfiles.mjs';
+import { checkNodeVersion } from '../scripts/check-node.mjs';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'support path with spaces '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const sub of ['scripts', 'src-tauri', 'bin', 'toolchain']) mkdirSync(join(dir, sub));
+  for (const path of [
+    'Makefile',
+    'scripts/tasks.mjs',
+    'scripts/check-node.mjs',
+    '.npmrc',
+    'package.json',
+    'rust-toolchain.toml',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'src-tauri/Cargo.lock',
+  ])
+    copyFileSync(join(root, path), join(dir, path));
+  writeFileSync(join(dir, '.node-version'), process.versions.node);
+  writeFileSync(
+    join(dir, 'fake.mjs'),
+    `
+import {appendFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+const [name,...args]=process.argv.slice(2);
+const pinned=process.env.FAKE_PINNED==='1';
+if(name==='rustup'){
+  appendFileSync(process.env.FAKE_LOG, name+' '+args.join(' ')+' auto='+process.env.RUSTUP_AUTO_INSTALL+'\\n');
+  if(!process.env.FAKE_RUSTUP_CARGO) process.exit(1);
+  console.log(process.env.FAKE_RUSTUP_CARGO);
+  process.exit(0);
+}
+if(args[0]==='--version') { console.log(name==='pnpm'?JSON.parse(readFileSync('package.json','utf8')).packageManager.split('@')[1]:name+' '+(pinned?'1.98.1':process.env.FAKE_RUST_VERSION??'1.98.1')+' (test)');process.exit(0); }
+appendFileSync(process.env.FAKE_LOG, (pinned?'pinned ':'')+name+' '+args.join(' ')+'\\n');
+if(process.env.FAIL_STEP===name+' '+args.join(' '))process.exit(7);
+if(name==='pnpm'&&args[0]==='install') {
+  if(process.env.EMPTY_INSTALL==='true') process.exit(0);
+  mkdirSync('node_modules/.bin',{recursive:true});
+  for(const bin of ['vite','tauri','vue-tsc','eslint','prettier','vitest','playwright']) writeFileSync(join('node_modules/.bin',bin+(process.platform==='win32'?'.cmd':'')),'test');
+}
+`,
+  );
+  const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+  const tool = (folder, name, pinned) => {
+    const windows = process.platform === 'win32';
+    writeFileSync(
+      join(dir, folder, name + (windows ? '.cmd' : '')),
+      windows
+        ? `@set "FAKE_PINNED=${pinned}"\r\n@"${process.execPath}" "${join(dir, 'fake.mjs')}" ${name} %*\r\n`
+        : `#!/bin/sh\nFAKE_PINNED=${pinned} exec ${quote(process.execPath)} ${quote(join(dir, 'fake.mjs'))} ${name} "$@"\n`,
+      { mode: 0o755 },
+    );
+  };
+  for (const name of ['pnpm', 'cargo', 'rustc', 'rustup']) tool('bin', name, 0);
+  for (const name of ['cargo', 'rustc']) tool('toolchain', name, 1);
+  const log = join(dir, 'calls');
+  const env = {
+    ...process.env,
+    PATH: `${join(dir, 'bin')}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}`,
+    FAKE_LOG: log,
+  };
+  const run = (args, extra = {}) =>
+    spawnSync('make', args, { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8', timeout: 15_000 });
+  const calls = () => readFileSync(log, 'utf8').trim().split('\n');
+  return { dir, run, calls };
+}
+test('help is the safe default and does not invoke dependency tools', (t) => {
+  const f = fixture(t);
+  const result = f.run([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /make dev\s/);
+});
+test('setup and check serialize under parallel Make, including paths with spaces', (t) => {
+  const f = fixture(t);
+  const result = f.run(['-j8', 'setup', 'check']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.calls(), [
+    'pnpm install --frozen-lockfile',
+    'cargo fetch --manifest-path src-tauri/Cargo.toml --locked',
+    'pnpm check:locked',
+    'pnpm check',
+    'pnpm typecheck',
+    'cargo check --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked',
+  ]);
+  assert.equal(f.run(['check']).status, 0);
+  assert.equal(f.calls().filter((call) => call.includes('install')).length, 1);
+});
+test('dependency failures prevent compilation', (t) => {
+  const f = fixture(t);
+  const result = f.run(['check'], { FAIL_STEP: 'pnpm install --frozen-lockfile' });
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(f.calls(), ['pnpm install --frozen-lockfile']);
+});
+test('an installer that returns success without installing cannot prepare the project', (t) => {
+  const f = fixture(t);
+  const result = f.run(['check'], { EMPTY_INSTALL: 'true' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /did not produce the required executables/);
+  assert.deepEqual(f.calls(), ['pnpm install --frozen-lockfile']);
+});
+test('a wrong cargo first on PATH yields to the pinned rustup toolchain', (t) => {
+  const f = fixture(t);
+  const result = f.run(['check'], {
+    FAKE_RUST_VERSION: '1.99.1',
+    FAKE_RUSTUP_CARGO: join(f.dir, 'toolchain', 'cargo'),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(f.calls().includes('rustup which cargo --toolchain 1.98.1 auto=0'));
+  assert.ok(f.calls().some((call) => call.startsWith('pinned cargo check')));
+  assert.ok(!f.calls().some((call) => call.startsWith('cargo check')));
+});
+test('a matching cargo on PATH is used without asking rustup', (t) => {
+  const f = fixture(t);
+  const result = f.run(['check']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(f.calls().some((call) => call.startsWith('cargo check')));
+  assert.ok(!f.calls().some((call) => call.startsWith('rustup')));
+});
+test('a pinned toolchain that is not installed stops with guidance and installs nothing', (t) => {
+  const f = fixture(t);
+  const result = f.run(['check'], { FAKE_RUST_VERSION: '1.99.1' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /rustup toolchain install 1\.98\.1/);
+  assert.deepEqual(f.calls(), ['rustup which cargo --toolchain 1.98.1 auto=0']);
+});
+test('native build failures propagate to Make', (t) => {
+  const f = fixture(t);
+  const result = f.run(['build'], { FAIL_STEP: 'pnpm desktop:build' });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.calls().at(-1), 'pnpm desktop:build');
+});
+test('check failures propagate without continuing to native compilation', (t) => {
+  const f = fixture(t);
+  const result = f.run(['check'], { FAIL_STEP: 'pnpm typecheck' });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.calls().at(-1), 'pnpm typecheck');
+});
+test('missing locks are never manufactured by setup', (t) => {
+  const f = fixture(t);
+  rmSync(join(f.dir, 'pnpm-lock.yaml'));
+  const result = f.run(['setup']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing pnpm-lock.yaml/);
+});
+test('supported Node versions do not have to match the recommended CI pin', (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.dir, '.node-version'), '24.20.0');
+  const result = f.run(['check']);
+  assert.equal(result.status, 0, result.stderr);
+});
+test('the shared Node check accepts 24.20.0 and rejects unsupported runtimes', () => {
+  for (const version of ['24.0.0', '24.20.0', '24.21.0', '26.8.2'])
+    assert.doesNotThrow(() => checkNodeVersion(version));
+  for (const version of ['22.0.0', '23.0.0'])
+    assert.throws(() => checkNodeVersion(version), /requires Node.js 24 or newer/);
+});
+test('pnpm configuration changes invalidate prepared dependencies', (t) => {
+  const f = fixture(t);
+  assert.equal(f.run(['check']).status, 0);
+  writeFileSync(join(f.dir, 'pnpm-workspace.yaml'), 'engineStrict: true\nallowBuilds: {}\n');
+  assert.equal(f.run(['check']).status, 0);
+  assert.equal(f.calls().filter((call) => call.includes('install')).length, 2);
+});
+test('verify requires the UI gate and stops on runner failure', (t) => {
+  const f = fixture(t);
+  const result = f.run(['verify'], { FAIL_STEP: 'pnpm test:ui' });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.calls().at(-1), 'pnpm test:ui');
+  assert.ok(!f.calls().includes('pnpm desktop:build'));
+});
+test('clean preserves locks and unrelated data', (t) => {
+  const f = fixture(t);
+  mkdirSync(join(f.dir, 'dist'));
+  writeFileSync(join(f.dir, 'dist/artifact'), 'generated');
+  writeFileSync(join(f.dir, 'backup.support'), 'preserve');
+  assert.equal(f.run(['clean']).status, 0);
+  assert.equal(readFileSync(join(f.dir, 'backup.support'), 'utf8'), 'preserve');
+  assert.ok(readFileSync(join(f.dir, 'src-tauri/Cargo.lock'), 'utf8').length > 100);
+});
+test('pnpm lock parsing separates environment and project documents and rejects invalid YAML', () => {
+  const environment = "lockfileVersion: '9.0'\nimporters: { .: { packageManagerDependencies: {} } }\n";
+  const project = "lockfileVersion: '9.0'\nimporters: { .: { dependencies: {} } }\n";
+  const lock = parsePnpmLock(`---\n${environment}---\n${project}`);
+  assert.deepEqual(lock.environment.importers['.'], { packageManagerDependencies: {} });
+  assert.deepEqual(lock.project.importers['.'], { dependencies: {} });
+  assert.deepEqual(parsePnpmLock(project).project, lock.project);
+  assert.throws(() => parsePnpmLock(`---\ninvalid: [\n---\n${project}`));
+});
+test('lock contract rejects frontend drift, unbounded AI constraints, and incompatible Tauri minors', () => {
+  const read = (file) => readFileSync(join(root, file), 'utf8');
+  const args = [
+    JSON.parse(read('package.json')),
+    toml(read('src-tauri/Cargo.toml')),
+    parsePnpmLock(read('pnpm-lock.yaml')),
+    toml(read('src-tauri/Cargo.lock')),
+  ];
+  assert.doesNotThrow(() => validateLocks(...args));
+  const drift = structuredClone(args);
+  drift[0].dependencies.vue = '3.5.0';
+  assert.throws(() => validateLocks(...drift));
+  const unbounded = structuredClone(args);
+  unbounded[1].dependencies.ai = '>=0.7.2';
+  assert.throws(() => validateLocks(...unbounded));
+  const native = structuredClone(args);
+  native[3].package.find((item) => item.name === 'tauri').version = '2.10.3';
+  assert.throws(() => validateLocks(...native));
+  const manager = structuredClone(args);
+  manager[2].environment.importers['.'].packageManagerDependencies.pnpm.version = '12.4.0';
+  assert.throws(() => validateLocks(...manager), /pnpm resolution drift/);
+});

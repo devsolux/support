@@ -1,0 +1,260 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { effectScope, nextTick } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
+import { useWorkspace } from '../../src/composables/useWorkspace';
+import TicketsView from '../../src/views/TicketsView.vue';
+import SettingsPanel from '../../src/components/SettingsPanel.vue';
+import ConnectionsPanel from '../../src/components/ConnectionsPanel.vue';
+import en from '../../src/locales/en.json';
+import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
+import { note, settings, workspace } from '../fixtures/workspace';
+
+const ipc = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), cleanup: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke, isTauri: () => true }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: ipc.listen }));
+const scopes: ReturnType<typeof effectScope>[] = [];
+const wrappers: { unmount: () => void }[] = [];
+const i18n = () => createI18n({ legacy: false, locale: 'en', messages: { en } });
+beforeEach(() => {
+  ipc.invoke.mockReset();
+  ipc.cleanup.mockReset();
+  ipc.listen.mockReset().mockResolvedValue(ipc.cleanup);
+  ipc.invoke.mockImplementation(async (command) => {
+    if (command === 'bootstrap') return workspace();
+    if (command === 'telephony_profiles') return [];
+    if (command === 'telephony_snapshot') return { revision: 0, trunks: [], numbers: [], checks: [] };
+    if (command === 'audio_devices') return [];
+    throw new Error(`Unexpected test command ${command}`);
+  });
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+afterEach(() => {
+  scopes.splice(0).forEach((scope) => scope.stop());
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+});
+async function openWorkspace() {
+  const scope = effectScope();
+  scopes.push(scope);
+  const state = scope.run(() => useWorkspace())!;
+  await state.initialize();
+  expect(state.ready.value).toBe(true);
+  return state;
+}
+test('a locked credential store on the first save reports it and keeps the workspace open', async () => {
+  const state = await openWorkspace();
+  ipc.invoke.mockImplementationOnce(async () => {
+    throw { code: 'vault_locked', message: 'Synthetic locked store' };
+  });
+  await state.perform(() => state.newNote());
+  expect(state.error.value?.code).toBe('vault_locked');
+  expect(state.ready.value).toBe(true);
+});
+test('typing during a save preserves and persists the newer draft before switching notes', async () => {
+  const state = await openWorkspace();
+  state.data.value!.notes.push(note('second'));
+  let finish: (value: unknown) => void = () => {};
+  ipc.invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  ipc.invoke.mockImplementationOnce(async (_command, { edit }) => ({ ...note(), text: edit.text, revision: 2 }));
+  state.draft.value.text = 'First edit';
+  const saving = state.flush();
+  state.draft.value.text = 'Newer edit';
+  const switching = state.selectNote('second');
+  finish({ ...note(), text: 'First edit', revision: 1 });
+  await Promise.all([saving, switching]);
+  expect(state.data.value!.notes.find((item) => item.id === 'synthetic-note')!.text).toBe('Newer edit');
+  expect(state.draft.value.id).toBe('second');
+});
+test('a failed save preserves the draft and prevents note switching', async () => {
+  const state = await openWorkspace();
+  state.data.value!.notes.push(note('second'));
+  state.draft.value.text = 'Unsaved source';
+  ipc.invoke.mockRejectedValueOnce({ code: 'conflict', message: 'Changed elsewhere' });
+  await expect(state.selectNote('second')).rejects.toMatchObject({ code: 'conflict' });
+  expect(state.draft.value.text).toBe('Unsaved source');
+  expect(state.draft.value.id).toBe('synthetic-note');
+});
+test('a non-advancing acknowledgement stops instead of repeatedly saving', async () => {
+  const state = await openWorkspace();
+  state.draft.value.text = 'Unsaved source';
+  ipc.invoke.mockResolvedValueOnce(note());
+  await expect(state.flush()).rejects.toMatchObject({ code: 'conflict' });
+  expect(state.dirty.value).toBe(true);
+  expect(ipc.invoke.mock.calls.filter(([command]) => command === 'save_note')).toHaveLength(1);
+});
+test('malformed bootstrap is rejected before it can replace usable state', async () => {
+  const state = await openWorkspace();
+  ipc.invoke.mockResolvedValueOnce({ ...workspace(), notes: [{ ...note(), text: {} }] });
+  await expect(state.refresh()).rejects.toMatchObject({ code: 'invalid_payload' });
+  expect(state.draft.value.text).toBe('Please send a quote.');
+});
+test('disposing during asynchronous listener registration cleans up the late listener', async () => {
+  let finish: (value: () => void) => void = () => {};
+  ipc.listen.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const scope = effectScope();
+  const state = scope.run(() => useWorkspace())!;
+  const initial = state.initialize();
+  scope.stop();
+  finish(ipc.cleanup);
+  await initial;
+  expect(ipc.cleanup).toHaveBeenCalledOnce();
+  expect(ipc.invoke).not.toHaveBeenCalled();
+});
+test('intake source chooser renders real note titles and submits the reviewed source revision', async () => {
+  const wrapper = mount(TicketsView, {
+    props: { workbench: structuredClone(EMPTY_WORKBENCH), notes: [note()], sourceId: 'synthetic-note' },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  await nextTick();
+  expect(wrapper.find('option[value="synthetic-note"]').text()).toBe('Synthetic note');
+  const fields = wrapper.findAll('textarea');
+  await fields[0]!.setValue('Please send a quote.');
+  await fields[1]!.setValue('Quotation requested.');
+  ipc.invoke.mockRejectedValueOnce({ code: 'conflict', message: 'Source changed' });
+  await wrapper.find('.dialog-actions .primary').trigger('click');
+  await flushPromises();
+  expect(ipc.invoke).toHaveBeenCalledWith('create_ticket', {
+    input: {
+      note_id: 'synthetic-note',
+      note_revision: 0,
+      requests: [{ category: 'other', statement: 'Please send a quote.', summary: 'Quotation requested.' }],
+      report_language: 'en',
+    },
+  });
+  expect(wrapper.find('dialog').exists()).toBe(true);
+  expect(wrapper.emitted('error')).toHaveLength(1);
+});
+test('saving interface preferences preserves the independent speech language', async () => {
+  const data = workspace();
+  const wrapper = mount(SettingsPanel, {
+    props: {
+      settings: settings(),
+      models: [],
+      credentials: data.credentials,
+      supported: data.supported_speech_languages,
+      speechBusy: false,
+      aiBusy: false,
+      shortcutAvailable: true,
+    },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  await flushPromises();
+  await wrapper.find('select').setValue('de');
+  ipc.invoke.mockResolvedValueOnce({ ...settings(), ui_locale: 'de' });
+  await wrapper.find('form').trigger('submit');
+  await flushPromises();
+  expect(ipc.invoke).toHaveBeenCalledWith('save_settings', { settings: { ...settings(), ui_locale: 'de' } });
+  expect(wrapper.emitted('saved')?.[0]?.[0]).toMatchObject({ ui_locale: 'de', speech_language: 'tr' });
+});
+
+async function openSettings(value = settings()) {
+  const data = workspace();
+  const wrapper = mount(SettingsPanel, {
+    props: {
+      settings: value,
+      models: [],
+      credentials: data.credentials,
+      supported: data.supported_speech_languages,
+      speechBusy: false,
+      aiBusy: false,
+      shortcutAvailable: true,
+    },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  await flushPromises();
+  return wrapper;
+}
+
+test('equivalent native float values do not leave Settings dirty after reverting the slider', async () => {
+  const wrapper = await openSettings({ ...settings(), speech_threshold: Math.fround(0.008) });
+  await wrapper.find('input[type="range"]').setValue('0.009');
+  await wrapper.find('input[type="range"]').setValue('0.008');
+  expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
+  expect(wrapper.find('.settings-actions .primary').attributes('disabled')).toBeDefined();
+});
+
+test('a settings event with reordered keys does not mark the saved form dirty', async () => {
+  const wrapper = await openSettings();
+  const value = settings();
+  await wrapper.setProps({ settings: { ...value, ai: Object.fromEntries(Object.entries(value.ai).reverse()) } });
+  expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
+  expect(wrapper.find('.settings-actions .primary').attributes('disabled')).toBeDefined();
+});
+
+test('background settings refreshes preserve edits and discard adopts the latest saved values', async () => {
+  const wrapper = await openSettings();
+  await wrapper.find('select').setValue('de');
+  await wrapper.setProps({ settings: { ...settings(), theme: 'dark' } });
+  expect(wrapper.find('select').element).toHaveProperty('value', 'de');
+  await wrapper.find('.settings-actions button').trigger('click');
+  expect(wrapper.find('select').element).toHaveProperty('value', 'en');
+  expect(wrapper.findAll('select')[1]!.element).toHaveProperty('value', 'dark');
+  expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
+});
+
+test('native close requests use the supplied unsaved-changes confirmation handler', async () => {
+  const handler = vi.fn().mockResolvedValue(undefined);
+  const scope = effectScope();
+  scopes.push(scope);
+  const state = scope.run(() => useWorkspace(handler))!;
+  await state.initialize();
+  const listener = ipc.listen.mock.calls.find(([name]) => name === 'support:close-requested')![1];
+  listener({ payload: true });
+  await flushPromises();
+  expect(handler).toHaveBeenCalledWith(true);
+  expect(ipc.invoke.mock.calls.map(([name]) => name)).not.toContain('finish_close');
+});
+
+test('a saved settings acknowledgement clears dirty state before a parent refresh, and later edits clear the notice', async () => {
+  const wrapper = await openSettings();
+  await wrapper.find('select').setValue('de');
+  ipc.invoke.mockResolvedValueOnce({ ...settings(), ui_locale: 'de' });
+  await wrapper.find('form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
+  expect(wrapper.find('.settings-actions').text()).toContain(en.settingsSaved);
+  await wrapper.find('select').setValue('fr');
+  expect(wrapper.find('.settings-actions').text()).toContain(en.unsaved);
+  expect(wrapper.find('.settings-actions').text()).not.toContain(en.settingsSaved);
+});
+
+test('connection saves become clean immediately and discard restores the acknowledged revision', async () => {
+  const value = structuredClone(EMPTY_WORKBENCH.integrations);
+  const wrapper = mount(ConnectionsPanel, {
+    props: { settings: value, credential: 'missing' },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  await wrapper.find('input[placeholder="smtp.example.com"]').setValue('smtp.example.test');
+  const saved = { ...value, revision: value.revision + 1, smtp: { ...value.smtp, host: 'smtp.example.test' } };
+  ipc.invoke.mockResolvedValueOnce(saved);
+  await wrapper.find('form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
+  await wrapper.find('input[placeholder="smtp.example.com"]').setValue('unsaved.example.test');
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === en.discard)!
+    .trigger('click');
+  expect((wrapper.find('input[placeholder="smtp.example.com"]').element as HTMLInputElement).value).toBe(
+    'smtp.example.test',
+  );
+});
