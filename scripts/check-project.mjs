@@ -22,7 +22,7 @@ assert.equal(pkg.scripts.dev, 'vite');
 assert.equal(config.build.beforeDevCommand, 'pnpm dev');
 assert.equal(config.build.devUrl, 'http://localhost:1420');
 assert.equal(pkg.scripts['desktop:dev'], 'tauri dev -- --locked');
-assert.equal(pkg.engines.node, '>=24');
+assert.equal(pkg.engines.node, '>=24.0.0');
 assert.equal(config.app.windows.length, 1);
 assert.equal(config.app.windows[0].label, 'main');
 assert.ok(config.app.security.csp.includes('connect-src ipc: http://ipc.localhost'));

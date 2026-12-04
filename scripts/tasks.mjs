@@ -371,6 +371,15 @@ async function gate(task) {
   }
 }
 
+// Browsers must match the locked Playwright, which the caret range in package.json does not name.
+// This runs before node_modules exists, so it reads the lock without the yaml package.
+function lockedPlaywright() {
+  const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8');
+  const version = /'@playwright\/test':\s+specifier: \S+\s+version: (\d+\.\d+\.\d+)/.exec(lock)?.[1];
+  if (!version) throw new Error('pnpm-lock.yaml does not lock @playwright/test.');
+  return version;
+}
+
 async function linuxCi(platform) {
   requireTool('docker');
   const arch = (platform || `linux/${process.arch === 'x64' ? 'amd64' : process.arch}`).replace(/^linux\//, '');
@@ -380,7 +389,7 @@ async function linuxCi(platform) {
     NODE_VERSION: readFileSync(join(root, '.node-version'), 'utf8').trim(),
     PNPM_VERSION: pkg.packageManager.split('@')[1],
     RUST_VERSION: rustPin,
-    PLAYWRIGHT_VERSION: pkg.devDependencies['@playwright/test'],
+    PLAYWRIGHT_VERSION: lockedPlaywright(),
   };
   const buildArgs = Object.entries(pins).flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]);
   await run('docker', [

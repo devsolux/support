@@ -108,9 +108,10 @@ pub fn run() {
     // rsipstack diagnostics can include complete SIP headers. Never install an
     // environment-configured subscriber or expose dependency events.
     let _ = tracing::subscriber::set_global_default(tracing::subscriber::NoSubscriber::default());
-    // Both ring and aws-lc-rs are linked, so rustls has no implicit default. rsipstack
+    // rustls has no implicit default when more than one provider is linked. rsipstack
     // builds its own client configuration when it redials a closed TLS connection.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // aws-lc-rs offers hybrid post-quantum key exchange (X25519MLKEM768) first.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
@@ -173,9 +174,7 @@ pub fn run() {
             // A menu bar extra is a template image, so macOS can tint it for the bar.
             #[cfg(target_os = "macos")]
             {
-                tray = tray
-                    .icon(tauri::include_image!("icons/tray-template.png"))
-                    .icon_as_template(true);
+                tray = tray.icon_templated(tauri::include_image!("icons/tray-template.png"));
             }
             #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {

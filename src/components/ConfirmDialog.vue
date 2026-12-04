@@ -37,8 +37,11 @@ function cancel(event: Event) {
     </header>
     <div class="dialog-content"><slot /></div>
     <footer class="dialog-actions">
-      <button autofocus :disabled="busy" @click="emit('cancel')">{{ t('cancel') }}</button
-      ><button :class="danger ? 'danger' : 'primary'" :disabled="busy || disabled" @click="emit('confirm')">
+      <button autofocus :disabled="busy" @click="emit('cancel')">{{ t('cancel') }}</button><button
+        :class="danger ? 'danger' : 'primary'"
+        :disabled="busy || disabled"
+        @click="emit('confirm')"
+      >
         <span v-if="busy" class="spinner" />{{ confirmLabel }}
       </button>
     </footer>

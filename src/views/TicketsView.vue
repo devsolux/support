@@ -282,8 +282,7 @@ async function remove() {
           <h3>{{ t('deliveryReceipts') }}</h3>
           <div v-for="job in jobs" :key="job.id" class="receipt-row">
             <div>
-              <strong>{{ job.department }}</strong
-              ><span>{{ job.recipient }}</span>
+              <strong>{{ job.department }}</strong><span>{{ job.recipient }}</span>
             </div>
             <span class="badge" :class="job.state">{{ t(job.state) }}</span>
           </div>
@@ -292,8 +291,7 @@ async function remove() {
           <summary>{{ t('reviewHistory') }}</summary>
           <ol class="timeline">
             <li v-for="(event, index) in selected.history" :key="index">
-              <strong>{{ date(event.at) }}</strong
-              ><span class="technical-code">{{ event.action }}</span>
+              <strong>{{ date(event.at) }}</strong><span class="technical-code">{{ event.action }}</span>
               <p dir="auto">{{ event.reason }}</p>
             </li>
           </ol>

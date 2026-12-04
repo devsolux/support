@@ -125,22 +125,19 @@ async function apply() {
       ><div class="stats-grid three">
         <article class="stat-card">
           <div class="stat-label">
-            <span>{{ t('pending') }}</span
-            ><AppIcon name="clock" :size="18" />
+            <span>{{ t('pending') }}</span><AppIcon name="clock" :size="18" />
           </div>
           <strong>{{ summary.pending }}</strong>
         </article>
         <article class="stat-card">
           <div class="stat-label">
-            <span>{{ t('needsAttention') }}</span
-            ><AppIcon name="alert" :size="18" />
+            <span>{{ t('needsAttention') }}</span><AppIcon name="alert" :size="18" />
           </div>
           <strong>{{ summary.attention }}</strong>
         </article>
         <article class="stat-card">
           <div class="stat-label">
-            <span>{{ t('submitted') }}</span
-            ><AppIcon name="checkCircle" :size="18" />
+            <span>{{ t('submitted') }}</span><AppIcon name="checkCircle" :size="18" />
           </div>
           <strong>{{ summary.submitted }}</strong>
         </article>
@@ -189,8 +186,7 @@ async function apply() {
           <tbody>
             <tr v-for="job in jobs" :key="job.id">
               <td>
-                <strong>{{ job.recipient }}</strong
-                ><small>{{ date(job.updated_at) }}</small>
+                <strong>{{ job.recipient }}</strong><small>{{ date(job.updated_at) }}</small>
                 <details>
                   <summary>{{ t('receiptDetails') }}</summary>
                   <p class="technical-code">{{ job.message_id }}</p>

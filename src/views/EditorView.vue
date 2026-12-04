@@ -117,8 +117,8 @@ function title(event: Event) {
             @input="emit('title', title($event))"
           />
           <div class="document-meta">
-            <span>{{ date }}</span
-            ><span aria-hidden="true">·</span><span>{{ words.toLocaleString(locale) }} {{ t('words') }}</span
+            <span>{{ date }}</span><span aria-hidden="true">·</span
+            ><span>{{ words.toLocaleString(locale) }} {{ t('words') }}</span
             ><span aria-hidden="true">·</span><AppIcon name="lock" :size="12" /><span>{{ t('localDocument') }}</span>
           </div>
           <p v-if="selected.warning" class="note-warning" role="status">

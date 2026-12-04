@@ -481,8 +481,9 @@ async function refreshAll() {
               <p>{{ error.code }}: {{ error.message }}</p>
             </details>
             <div v-if="error.code === 'conflict' && dirty" class="button-row">
-              <button @click="copy('text')">{{ t('copy') }}</button
-              ><button @click="w.discardDraft">{{ t('discard') }}</button>
+              <button @click="copy('text')">{{ t('copy') }}</button><button @click="w.discardDraft">
+                {{ t('discard') }}
+              </button>
             </div>
           </div>
           <button class="icon-button" :aria-label="t('dismiss')" @click="error = null"><AppIcon name="close" /></button>

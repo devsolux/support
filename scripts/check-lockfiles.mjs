@@ -13,6 +13,17 @@ export function parsePnpmLock(source) {
   return { project: documents.at(-1), environment: documents.length > 1 ? documents[0] : undefined };
 }
 
+// Caret ranges follow npm: ^X.Y.Z keeps the major, ^0.Y.Z keeps the minor, and ^0.0.Z allows only Z.
+export function satisfiesCaret(version, range) {
+  const base = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range)?.slice(1).map(Number);
+  const actual = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
+  if (!base || !actual) return false;
+  const fixed = base[0] > 0 ? 1 : base[1] > 0 ? 2 : 3;
+  if (base.slice(0, fixed).some((part, index) => part !== actual[index])) return false;
+  for (let index = fixed; index < 3; index++) if (actual[index] !== base[index]) return actual[index] > base[index];
+  return true;
+}
+
 export function validateLocks(pkg, manifest, { project: js, environment }, native) {
   assert.equal(js.lockfileVersion, '9.0', 'Use the pinned pnpm lockfile format.');
   assert.equal(environment?.lockfileVersion, '9.0', 'Missing pnpm environment lockfile.');
@@ -27,10 +38,10 @@ export function validateLocks(pkg, manifest, { project: js, environment }, nativ
       Object.keys(pkg[section]).sort(),
       `${section} lock entries differ`,
     );
-    for (const [name, version] of Object.entries(pkg[section])) {
-      assert.match(version, /^\d+\.\d+\.\d+$/, `Pin ${name} to an exact reviewed version.`);
-      assert.equal(resolved[name].specifier, version, `${name} manifest/lock drift`);
-      assert.equal(resolved[name].version.split('(')[0], version, `${name} resolution drift`);
+    for (const [name, range] of Object.entries(pkg[section])) {
+      assert.match(range, /^\^\d+\.\d+\.\d+$/, `Write ${name} as a caret range such as ^X.Y.Z.`);
+      assert.equal(resolved[name].specifier, range, `${name} manifest/lock drift`);
+      assert.ok(satisfiesCaret(resolved[name].version.split('(')[0], range), `${name} resolution drift`);
     }
   }
   const constraint = manifest.dependencies.ai;
@@ -40,15 +51,15 @@ export function validateLocks(pkg, manifest, { project: js, environment }, nativ
   assert.ok(major > 0 || minor > 7 || (minor === 7 && patch >= 2), 'Rust ai >=0.7.2 is required.');
   assert.equal(native.package.find((item) => item.name === 'ai')?.version, version, 'Rust AI resolution drift');
   assert.equal(native.package.find((item) => item.name === 'support')?.version, pkg.version);
-  const tauri = native.package.find((item) => item.name === 'tauri').version;
+  // Compare resolved versions: the JavaScript manifest holds ranges, while Tauri needs matching minors.
+  const minorOf = (version) => version.split('(')[0].split('.').slice(0, 2).join('.');
+  const tauri = minorOf(native.package.find((item) => item.name === 'tauri').version);
+  const imports = js.importers['.'];
+  assert.equal(minorOf(imports.dependencies['@tauri-apps/api'].version), tauri, 'Tauri JS/Rust minor versions differ.');
   assert.equal(
-    tauri.split('.').slice(0, 2).join('.'),
-    pkg.dependencies['@tauri-apps/api'].split('.').slice(0, 2).join('.'),
-    'Tauri JS/Rust minor versions differ.',
-  );
-  assert.equal(
-    pkg.devDependencies['@tauri-apps/cli'].split('.').slice(0, 2).join('.'),
-    tauri.split('.').slice(0, 2).join('.'),
+    minorOf(imports.devDependencies['@tauri-apps/cli'].version),
+    tauri,
+    'Tauri CLI/Rust minor versions differ.',
   );
 }
 

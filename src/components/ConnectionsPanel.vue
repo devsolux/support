@@ -160,8 +160,7 @@ async function testConnection() {
         /></label>
       </div>
       <div class="credential-header">
-        <label for="smtp-password">{{ t('smtpPassword') }}</label
-        ><span class="badge">{{
+        <label for="smtp-password">{{ t('smtpPassword') }}</label><span class="badge">{{
           t(credential === 'saved' ? 'keySaved' : credential === 'locked' ? 'keyLocked' : 'keyMissing')
         }}</span>
       </div>
@@ -180,8 +179,11 @@ async function testConnection() {
           :disabled="settingsDirty || !password || !draft.smtp.host || !draft.smtp.from"
           @click="savePassword()"
         >
-          {{ t('saveCredential') }}</button
-        ><button type="button" :disabled="settingsDirty || credential !== 'saved'" @click="savePassword(true)">
+          {{ t('saveCredential') }}</button><button
+          type="button"
+          :disabled="settingsDirty || credential !== 'saved'"
+          @click="savePassword(true)"
+        >
           {{ t('removeKey') }}</button
         ><button type="button" :disabled="settingsDirty || !draft.smtp.enabled" @click="testConnection">
           <AppIcon name="activity" :size="16" />{{ t('testConnection') }}
@@ -245,8 +247,13 @@ async function testConnection() {
     </fieldset>
     <div class="settings-actions">
       <p class="help" role="status">{{ notice || (dirty ? t('unsaved') : '') }}</p>
-      <button type="button" :disabled="busy || !dirty" @click="discard">{{ t('discard') }}</button
-      ><button class="primary" :disabled="busy || !settingsDirty" type="submit">{{ t('save') }}</button>
+      <button type="button" :disabled="busy || !dirty" @click="discard">{{ t('discard') }}</button><button
+        class="primary"
+        :disabled="busy || !settingsDirty"
+        type="submit"
+      >
+        {{ t('save') }}
+      </button>
     </div>
   </form>
 </template>

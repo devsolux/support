@@ -99,8 +99,9 @@ function date(value: number) {
           <p dir="auto">{{ note.text || t('emptyNote') }}</p>
         </button>
         <footer>
-          <span>{{ date(note.updated_at) }}</span
-          ><span v-if="note.warning" class="badge warning">{{ t('needsReview') }}</span
+          <span>{{ date(note.updated_at) }}</span><span v-if="note.warning" class="badge warning">{{
+            t('needsReview')
+          }}</span
           ><span v-else>{{ wordCount(note.text, locale) }} {{ t('words') }}</span>
         </footer>
       </article>

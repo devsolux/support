@@ -14,6 +14,7 @@ use lettre::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    mem::DropGuard,
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
@@ -258,13 +259,6 @@ pub fn notify(app: &tauri::AppHandle, core: &AppCore) {
     }
 }
 
-struct DispatchGuard(Arc<AppCore>);
-impl Drop for DispatchGuard {
-    fn drop(&mut self) {
-        self.0.dispatching.store(false, Ordering::Release);
-    }
-}
-
 fn dispatch_one(core: &Arc<AppCore>, app: &tauri::AppHandle) -> AppResult<()> {
     let mut job = {
         let _gate = core.operations.lock().map_err(AppError::internal)?;
@@ -314,7 +308,9 @@ fn dispatch_one(core: &Arc<AppCore>, app: &tauri::AppHandle) -> AppResult<()> {
         core.dispatching.store(true, Ordering::Release);
         job
     };
-    let _guard = DispatchGuard(core.clone());
+    let _guard = DropGuard::new(core.clone(), |core| {
+        core.dispatching.store(false, Ordering::Release)
+    });
     notify(app, core);
     match transport(&job.smtp).and_then(|transport| Ok((transport, message(&job)?))) {
         Err(error) => {

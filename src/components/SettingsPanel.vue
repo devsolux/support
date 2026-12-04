@@ -228,8 +228,12 @@ async function removeKey() {
         </div>
         <button type="button" class="text-button" @click="run(refreshDevices)">{{ t('refreshDevices') }}</button>
         <label
-          >{{ t('threshold') }} <span class="muted">{{ draft.speech_threshold.toFixed(3) }}</span
-          ><input v-model.number="draft.speech_threshold" type="range" min="0.001" max="0.1" step="0.001"
+          >{{ t('threshold') }} <span class="muted">{{ draft.speech_threshold.toFixed(3) }}</span><input
+            v-model.number="draft.speech_threshold"
+            type="range"
+            min="0.001"
+            max="0.1"
+            step="0.001"
         /></label>
         <p class="help">{{ t('thresholdHint') }}</p>
         <label class="check-row"><input v-model="draft.auto_copy" type="checkbox" />{{ t('copyAutomatically') }}</label>
@@ -263,8 +267,7 @@ async function removeKey() {
         </div>
         <p id="model-id-help" class="help">{{ t('modelIdHint') }}</p>
         <div class="credential-header">
-          <label for="provider-key">{{ t('providerKey') }}</label
-          ><span class="small-badge">{{
+          <label for="provider-key">{{ t('providerKey') }}</label><span class="small-badge">{{
             t(keyStatus === 'saved' ? 'keySaved' : keyStatus === 'locked' ? 'keyLocked' : 'keyMissing')
           }}</span>
         </div>
@@ -280,16 +283,24 @@ async function removeKey() {
         />
         <p id="key-help" class="help">{{ t('keyHint') }}</p>
         <div class="button-row">
-          <button type="button" :disabled="!apiKey.trim() || aiBusy" @click="saveKey">{{ t('saveKey') }}</button
-          ><button type="button" :disabled="keyStatus !== 'saved' || aiBusy" @click="removeKey">
+          <button type="button" :disabled="!apiKey.trim() || aiBusy" @click="saveKey">{{ t('saveKey') }}</button><button
+            type="button"
+            :disabled="keyStatus !== 'saved' || aiBusy"
+            @click="removeKey"
+          >
             {{ t('removeKey') }}
           </button>
         </div>
       </fieldset>
       <div class="settings-actions">
         <p role="status" class="help">{{ notice || (generalDirty ? t('unsaved') : '') }}</p>
-        <button type="button" :disabled="busy || !generalDirty" @click="discard">{{ t('discard') }}</button
-        ><button class="primary" type="submit" :disabled="busy || !settingsChanged">{{ t('save') }}</button>
+        <button type="button" :disabled="busy || !generalDirty" @click="discard">{{ t('discard') }}</button><button
+          class="primary"
+          type="submit"
+          :disabled="busy || !settingsChanged"
+        >
+          {{ t('save') }}
+        </button>
       </div>
     </form>
     <ConfirmDialog

@@ -47,8 +47,7 @@ const aiConfigured = computed(
         </div>
         <span class="badge" :class="{ success: !!model, warning: !model }">{{
           t(model ? 'imported' : 'setupRequired')
-        }}</span
-        ><AppIcon name="chevronRight" :size="16" />
+        }}</span><AppIcon name="chevronRight" :size="16" />
       </button>
       <div class="health-row">
         <span class="health-icon"><AppIcon name="keyboard" :size="22" /></span>
@@ -72,8 +71,10 @@ const aiConfigured = computed(
             }}
           </p>
         </div>
-        <span class="badge">{{ t(aiConfigured ? 'configuredNotTested' : 'notConfigured') }}</span
-        ><AppIcon name="chevronRight" :size="16" />
+        <span class="badge">{{ t(aiConfigured ? 'configuredNotTested' : 'notConfigured') }}</span><AppIcon
+          name="chevronRight"
+          :size="16"
+        />
       </button>
       <button class="health-row" @click="emit('navigate', 'delivery')">
         <span class="health-icon"><AppIcon name="mail" :size="22" /></span>
@@ -81,8 +82,9 @@ const aiConfigured = computed(
           <h3>{{ t('smtpConnection') }}</h3>
           <p>{{ workbench.integrations.smtp.host || t('notConfigured') }}</p>
         </div>
-        <span class="badge">{{ t(workbench.integrations.smtp.enabled ? 'configuredNotTested' : 'disabled') }}</span
-        ><AppIcon name="chevronRight" :size="16" />
+        <span class="badge">{{
+          t(workbench.integrations.smtp.enabled ? 'configuredNotTested' : 'disabled')
+        }}</span><AppIcon name="chevronRight" :size="16" />
       </button>
     </section>
     <section class="panel scope-panel">

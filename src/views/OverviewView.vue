@@ -73,37 +73,32 @@ function count(value: number) {
     <div class="stats-grid">
       <article class="stat-card">
         <div class="stat-label">
-          <span>{{ t('totalNotes') }}</span
-          ><AppIcon name="note" :size="18" />
+          <span>{{ t('totalNotes') }}</span><AppIcon name="note" :size="18" />
         </div>
-        <strong>{{ count(notes.length) }}</strong
-        ><span class="stat-caption">{{ t('inYourLibrary') }}</span>
+        <strong>{{ count(notes.length) }}</strong><span class="stat-caption">{{ t('inYourLibrary') }}</span>
       </article>
       <article class="stat-card">
         <div class="stat-label">
-          <span>{{ t('wordsCaptured') }}</span
-          ><AppIcon name="wave" :size="18" />
+          <span>{{ t('wordsCaptured') }}</span><AppIcon name="wave" :size="18" />
         </div>
-        <strong>{{ count(words) }}</strong
-        ><span class="stat-caption">{{ t('originalTextOnly') }}</span>
+        <strong>{{ count(words) }}</strong><span class="stat-caption">{{ t('originalTextOnly') }}</span>
       </article>
       <article class="stat-card">
         <div class="stat-label">
-          <span>{{ t('openReviews') }}</span
-          ><AppIcon name="ticket" :size="18" />
+          <span>{{ t('openReviews') }}</span><AppIcon name="ticket" :size="18" />
         </div>
-        <strong>{{ count(workbench.tickets.filter((ticket) => ticket.status === 'open').length) }}</strong
-        ><button class="stat-link" @click="emit('navigate', 'tickets')">
+        <strong>{{ count(workbench.tickets.filter((ticket) => ticket.status === 'open').length) }}</strong><button
+          class="stat-link"
+          @click="emit('navigate', 'tickets')"
+        >
           {{ t('reviewIntakes') }}<AppIcon name="arrowUpRight" :size="13" />
         </button>
       </article>
       <article class="stat-card">
         <div class="stat-label">
-          <span>{{ t('pendingHandoffs') }}</span
-          ><AppIcon name="mail" :size="18" />
+          <span>{{ t('pendingHandoffs') }}</span><AppIcon name="mail" :size="18" />
         </div>
-        <strong>{{ count(pending) }}</strong
-        ><button class="stat-link" @click="emit('navigate', 'delivery')">
+        <strong>{{ count(pending) }}</strong><button class="stat-link" @click="emit('navigate', 'delivery')">
           {{ t('viewOutbox') }}<AppIcon name="arrowUpRight" :size="13" />
         </button>
       </article>

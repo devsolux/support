@@ -305,8 +305,11 @@ async function commitImport() {
             <span class="badge warning">{{ t('sip_voice_unavailable') }}</span>
           </div>
           <div class="button-row">
-            <button type="button" :disabled="busy" @click="editTrunk(s.config)">{{ t('edit') }}</button
-            ><button type="button" :disabled="busy || !s.config.enabled" @click="removeTrunk(s.config.id, false)">
+            <button type="button" :disabled="busy" @click="editTrunk(s.config)">{{ t('edit') }}</button><button
+              type="button"
+              :disabled="busy || !s.config.enabled"
+              @click="removeTrunk(s.config.id, false)"
+            >
               {{ t('disable') }}</button
             ><button type="button" :disabled="busy" @click="removeTrunk(s.config.id, true)">{{ t('remove') }}</button>
           </div>
@@ -433,8 +436,10 @@ async function commitImport() {
             <span class="badge">{{ t(n.observed_at ? 'phoneRouteObserved' : 'phoneRouteUnverified') }}</span>
           </div>
           <div class="button-row">
-            <button type="button" :disabled="busy || !!importText" @click="editPhone(n.edit)">{{ t('edit') }}</button
-            ><button type="button" :disabled="busy" @click="removePhone(n.edit.id)">{{ t('remove') }}</button>
+            <button type="button" :disabled="busy || !!importText" @click="editPhone(n.edit)">
+              {{ t('edit') }}</button><button type="button" :disabled="busy" @click="removePhone(n.edit.id)">
+              {{ t('remove') }}
+            </button>
           </div>
         </li>
       </ul>
@@ -481,8 +486,8 @@ async function commitImport() {
         </p>
         <div class="button-row">
           <button type="button" :disabled="busy || !phone.input.trim()" @click="run(normalizePhone)">
-            {{ t('validateNumber') }}</button
-          ><button type="submit" :disabled="busy || !normalized">{{ t('save') }}</button
+            {{ t('validateNumber') }}</button><button type="submit" :disabled="busy || !normalized">
+            {{ t('save') }}</button
           ><button type="button" :disabled="busy" @click="run(discard)">{{ t('discard') }}</button>
         </div>
       </form>
@@ -504,8 +509,9 @@ async function commitImport() {
             :disabled="busy || !importPreview || importPreview.rows.some((r) => r.error)"
             @click="commitImport"
           >
-            {{ t('save') }}</button
-          ><button type="button" :disabled="busy" @click="run(discard)">{{ t('discard') }}</button>
+            {{ t('save') }}</button><button type="button" :disabled="busy" @click="run(discard)">
+            {{ t('discard') }}
+          </button>
         </div>
       </details>
     </template>

@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
+    mem::DropGuard,
     path::{Path, PathBuf},
 };
 use whisper_rs::{WhisperContext, WhisperContextParameters};
@@ -63,13 +64,6 @@ pub fn verified_model_path(root: &Path, id: &str) -> AppResult<PathBuf> {
     Ok(path)
 }
 
-struct PendingFile(PathBuf);
-impl Drop for PendingFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
 pub fn import(root: &Path, source: &Path) -> AppResult<ModelInfo> {
     let mut input = File::open(source).map_err(AppError::storage)?;
     let metadata = input.metadata().map_err(AppError::storage)?;
@@ -81,11 +75,17 @@ pub fn import(root: &Path, source: &Path) -> AppResult<ModelInfo> {
     }
     let directory = root.join("models");
     fs::create_dir_all(&directory).map_err(AppError::storage)?;
-    let pending = PendingFile(directory.join(format!("{}.part", uuid::Uuid::new_v4())));
+    // Removes the partial copy on every exit path. After the rename there is nothing to remove.
+    let pending = DropGuard::new(
+        directory.join(format!("{}.part", uuid::Uuid::new_v4())),
+        |path| {
+            let _ = fs::remove_file(path);
+        },
+    );
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&pending.0)
+        .open(pending.as_path())
         .map_err(AppError::storage)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0_u8; 1024 * 1024];
@@ -112,7 +112,7 @@ pub fn import(root: &Path, source: &Path) -> AppResult<ModelInfo> {
     // Loading verifies the actual model format before publishing it to the application.
     let mut parameters = WhisperContextParameters::default();
     parameters.use_gpu(false);
-    let context = WhisperContext::new_with_params(&pending.0, parameters).map_err(|_| {
+    let context = WhisperContext::new_with_params(pending.as_path(), parameters).map_err(|_| {
         AppError::new(
             "invalid_model",
             "The selected file is not a compatible Whisper GGML model.",
@@ -127,7 +127,7 @@ pub fn import(root: &Path, source: &Path) -> AppResult<ModelInfo> {
         fs::remove_file(&target).map_err(AppError::storage)?;
     }
     if !target.exists() {
-        fs::rename(&pending.0, &target).map_err(AppError::storage)?;
+        fs::rename(pending.as_path(), &target).map_err(AppError::storage)?;
     }
     let name: String = source
         .file_name()

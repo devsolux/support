@@ -5,7 +5,10 @@ use crate::{
     recording::{Recorder, RecordingSnapshot},
 };
 use serde::Deserialize;
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    mem::DropGuard,
+    sync::{Arc, atomic::Ordering},
+};
 use tauri::{Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tokio_util::sync::CancellationToken;
@@ -212,13 +215,6 @@ pub async fn audio_devices(window: WebviewWindow) -> AppResult<Vec<String>> {
     blocking(crate::audio::input_devices).await
 }
 
-struct ModelGuard(Arc<AppCore>);
-impl Drop for ModelGuard {
-    fn drop(&mut self) {
-        self.0.model_busy.store(false, Ordering::Release);
-    }
-}
-
 #[tauri::command]
 pub async fn import_model(
     window: WebviewWindow,
@@ -240,7 +236,9 @@ pub async fn import_model(
                 ));
             }
         }
-        let _guard = ModelGuard(core.clone());
+        let _guard = DropGuard::new(core.clone(), |core| {
+            core.model_busy.store(false, Ordering::Release)
+        });
         let Some(file) = app
             .dialog()
             .file()
