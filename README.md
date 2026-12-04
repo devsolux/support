@@ -97,14 +97,14 @@ pnpm tauri dev --features isolated-workspace -- --locked
 
 This uses the OS temporary directory's `support-isolated-workspace` subdirectory and a separate OS keychain service. It is ignored in release builds. There is no runtime environment override. Use the same feature across restarts; never use production carrier credentials or business recipient addresses in smoke tests.
 
-Fresh advisory scans are separate from the deterministic gate:
+Security scans are separate from the deterministic gates, because their results depend on advisory databases that change daily:
 
 ```sh
-pnpm audit
-cargo audit --file src-tauri/Cargo.lock
+make security   # gitleaks over every commit, Trivy for fixable HIGH/CRITICAL advisories, workflow lint
+make audit      # make security, then Trivy, pnpm audit, and cargo audit at every severity
 ```
 
-Install cargo-audit separately if unavailable; scan results depend on the current advisory database. CI validates source/UI checks separately from the native Linux, Windows, macOS Intel, and macOS Apple Silicon build matrix, and retains qualification artifacts without publishing a release.
+`make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings, and fails when pnpm audit or cargo audit reports a vulnerability. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing. CI validates source/UI checks separately from the native Linux, Windows, macOS Intel, and macOS Apple Silicon build matrix, and retains qualification artifacts without publishing a release.
 
 ## Telephony implementation status
 

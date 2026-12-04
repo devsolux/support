@@ -43,6 +43,7 @@ if(name==='rustup'){
 if(args[0]==='--version') { console.log(name==='pnpm'?JSON.parse(readFileSync('package.json','utf8')).packageManager.split('@')[1]:name+' '+(pinned?'1.98.1':process.env.FAKE_RUST_VERSION??'1.98.1')+' (test)');process.exit(0); }
 appendFileSync(process.env.FAKE_LOG, (pinned?'pinned ':'')+name+' '+args.join(' ')+'\\n');
 if(process.env.FAIL_STEP===name+' '+args.join(' '))process.exit(7);
+if(process.env.DRIFT_STEP===name+' '+args.join(' '))appendFileSync('pnpm-lock.yaml','\\n');
 if(name==='pnpm'&&args[0]==='install') {
   if(process.env.EMPTY_INSTALL==='true') process.exit(0);
   mkdirSync('node_modules/.bin',{recursive:true});
@@ -61,7 +62,8 @@ if(name==='pnpm'&&args[0]==='install') {
       { mode: 0o755 },
     );
   };
-  for (const name of ['pnpm', 'cargo', 'rustc', 'rustup']) tool('bin', name, 0);
+  for (const name of ['pnpm', 'cargo', 'rustc', 'rustup', 'gitleaks', 'trivy', 'actionlint', 'zizmor', 'cargo-audit'])
+    tool('bin', name, 0);
   for (const name of ['cargo', 'rustc']) tool('toolchain', name, 1);
   const log = join(dir, 'calls');
   const env = {
@@ -177,6 +179,46 @@ test('verify requires the UI gate and stops on runner failure', (t) => {
   assert.notEqual(result.status, 0);
   assert.equal(f.calls().at(-1), 'pnpm test:ui');
   assert.ok(!f.calls().includes('pnpm desktop:build'));
+});
+test('ci runs every verify gate and rejects a gate that rewrites a lock', (t) => {
+  const f = fixture(t);
+  const result = f.run(['ci']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(f.calls().at(-1), 'pnpm desktop:build');
+  const drift = f.run(['ci'], { DRIFT_STEP: 'pnpm test:ui' });
+  assert.notEqual(drift.status, 0);
+  assert.match(drift.stderr, /rewrote pnpm-lock\.yaml/);
+  assert.equal(f.calls().at(-1), 'pnpm desktop:build');
+});
+test('security scans history and fixable severe advisories, and lints workflows only when present', (t) => {
+  const f = fixture(t);
+  const result = f.run(['security']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /No GitHub workflows to lint/);
+  const [secrets, advisories, ...rest] = f.calls();
+  assert.equal(secrets, 'gitleaks git --redact --no-banner --verbose .');
+  assert.match(
+    advisories,
+    /^trivy fs .*--skip-dirs node_modules,.* --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \.$/,
+  );
+  assert.deepEqual(rest, []);
+  mkdirSync(join(f.dir, '.github/workflows'), { recursive: true });
+  writeFileSync(join(f.dir, '.github/workflows/release.yml'), 'on: workflow_dispatch\n');
+  assert.equal(f.run(['security']).status, 0);
+  assert.deepEqual(f.calls().slice(-2), ['actionlint ', 'zizmor --no-progress .github/workflows']);
+});
+test('a secret finding stops security before the dependency scan', (t) => {
+  const f = fixture(t);
+  const result = f.run(['security'], { FAIL_STEP: 'gitleaks git --redact --no-banner --verbose .' });
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(f.calls(), ['gitleaks git --redact --no-banner --verbose .']);
+});
+test('audit runs every scanner before failing on findings', (t) => {
+  const f = fixture(t);
+  const result = f.run(['audit'], { FAIL_STEP: 'pnpm audit' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Audit needs review: pnpm audit\./);
+  assert.equal(f.calls().at(-1), 'cargo audit --file src-tauri/Cargo.lock');
 });
 test('clean preserves locks and unrelated data', (t) => {
   const f = fixture(t);

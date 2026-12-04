@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
@@ -11,6 +11,21 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const windows = process.platform === 'win32';
 const rustPin = readFileSync(join(root, 'rust-toolchain.toml'), 'utf8').match(/channel\s*=\s*"([^"]+)"/)[1];
 const manifest = ['--manifest-path', 'src-tauri/Cargo.toml'];
+const generated = ['node_modules', 'dist', 'src-tauri/target', 'src-tauri/gen', 'test-results', 'playwright-report'];
+const reviewed = [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'src-tauri/Cargo.toml',
+  'src-tauri/Cargo.lock',
+];
+const localTools = {
+  gitleaks: 'brew install gitleaks',
+  trivy: 'brew install trivy',
+  actionlint: 'brew install actionlint',
+  zizmor: 'brew install zizmor',
+  'cargo-audit': 'cargo install cargo-audit --locked',
+};
 
 function probe(command, args, env = process.env) {
   return spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 15_000, shell: windows, env });
@@ -235,8 +250,72 @@ async function doctor() {
   console.log(
     'Optional capabilities: speech needs imported model weights; cloud AI and SMTP need separately configured accounts. None is required to write notes.',
   );
+  // Scanners are not build prerequisites, so a missing one is reported without failing.
+  for (const [tool, remedy] of Object.entries(localTools)) {
+    const result = probe(tool, ['--version']);
+    if (result.status === 0) console.log(`${tool}: ${(result.stdout || result.stderr).trim().split('\n')[0]}`);
+    else console.warn(`Local CI tool ${tool} is missing: ${remedy}`);
+  }
   if (failed) throw new Error('Doctor found missing or mismatched build prerequisites.');
 }
+
+function requireTool(tool) {
+  if (probe(tool, ['--version']).status !== 0) throw new Error(`Missing ${tool}: ${localTools[tool]}.`);
+}
+
+const trivy = (scanners, ...options) =>
+  run('trivy', ['fs', '--quiet', '--scanners', scanners, '--skip-dirs', generated.join(','), ...options, '.']);
+
+async function lintWorkflows() {
+  const directory = join(root, '.github/workflows');
+  const files = existsSync(directory) ? readdirSync(directory).filter((name) => /\.ya?ml$/.test(name)) : [];
+  if (!files.length) {
+    console.log('No GitHub workflows to lint.');
+    return;
+  }
+  requireTool('actionlint');
+  requireTool('zizmor');
+  await run('actionlint', []);
+  await run('zizmor', ['--no-progress', '.github/workflows']);
+}
+
+async function security() {
+  requireTool('gitleaks');
+  requireTool('trivy');
+  // Every commit, like gitleaks detect. The pre-commit hook covers staged changes before they become one.
+  await run('gitleaks', ['git', '--redact', '--no-banner', '--verbose', '.']);
+  // Trivy skips pnpm development dependencies, so this gates what ships. Development tooling, unfixed
+  // advisories, and lower severities belong to make audit; they would otherwise block every push.
+  await trivy('vuln,secret,misconfig', '--severity', 'HIGH,CRITICAL', '--ignore-unfixed', '--exit-code', '1');
+  await lintWorkflows();
+}
+
+async function audit() {
+  const failed = [];
+  const step = async (label, action) => {
+    try {
+      await action();
+    } catch (error) {
+      console.error(error.message);
+      failed.push(label);
+    }
+  };
+  await step('security', security);
+  await step('trivy', () => trivy('vuln'));
+  await step('pnpm audit', () => run('pnpm', ['audit']));
+  await step('cargo audit', () => {
+    requireTool('cargo-audit');
+    return run('cargo', ['audit', '--file', 'src-tauri/Cargo.lock']);
+  });
+  if (failed.length) throw new Error(`Audit needs review: ${failed.join(', ')}.`);
+}
+
+const fingerprints = () =>
+  reviewed.map((path) =>
+    createHash('sha256')
+      .update(existsSync(join(root, path)) ? readFileSync(join(root, path)) : '')
+      .digest('hex'),
+  );
 
 const pnpm = (...args) => run('pnpm', args);
 const cargo = (command, ...args) => run('cargo', [command, ...manifest, ...args]);
@@ -281,8 +360,10 @@ async function gate(task) {
   }
 }
 
+const standalone = { doctor, security, audit };
+
 async function main(task) {
-  if (task === 'doctor') return doctor();
+  if (Object.hasOwn(standalone, task)) return standalone[task]();
   if (task === 'clean') {
     // Fixed paths only. In particular, never follow CARGO_TARGET_DIR or delete app data.
     for (const path of ['dist', 'src-tauri/target', 'test-results', 'playwright-report'])
@@ -303,8 +384,14 @@ async function main(task) {
     await pnpm(task === 'dev' ? 'desktop:dev' : 'dev');
     return;
   }
-  if (task === 'verify') {
+  if (task === 'verify' || task === 'ci') {
+    const before = fingerprints();
     for (const step of ['format-check', 'check', 'lint', 'test', 'test-sip', 'test-ui', 'build']) await gate(step);
+    // Hosted CI diffed a clean checkout. A local tree can hold deliberate edits, so compare contents instead.
+    const after = fingerprints();
+    const changed = reviewed.filter((_, index) => after[index] !== before[index]);
+    if (task === 'ci' && changed.length)
+      throw new Error(`A gate rewrote ${changed.join(', ')}. Restore it; dependency changes are a separate step.`);
     return;
   }
   await gate(task);

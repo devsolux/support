@@ -7,7 +7,8 @@ SHELL := /bin/sh
 endif
 .NOTPARALLEL:
 
-.PHONY: help doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify clean
+.PHONY: help doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci \
+	security audit clean
 help:
 	@printf '%s\n' 'Support 1.0.0 desktop development' \
 	  '  make doctor        Diagnose tools and native prerequisites (read only)' \
@@ -24,9 +25,13 @@ help:
 	  '  make build         Production frontend and native executable (no bundles)' \
 	  '  make package       Platform bundles (no publication)' \
 	  '  make verify        Formatting, check, lint, tests, UI, and build in order' \
+	  '  make ci            verify, then fail if a gate rewrote a manifest or lock' \
+	  '  make security      Secrets in history, fixable HIGH/CRITICAL advisories, workflow lint' \
+	  '  make audit         security plus advisory reports at every severity' \
 	  '  make clean         Remove generated build/test artifacts only'
 
-doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify clean:
+doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci security \
+	audit clean:
 	@node "scripts/tasks.mjs" "$@"
 
 VERSION ?= 1.0.0
