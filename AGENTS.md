@@ -111,7 +111,7 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 
 **Dependencies**
 
-- `pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files. Normal commands never regenerate them. A dependency change is a deliberate, separate step that keeps exact pins where they exist today. `make dependency-candidates` re-resolves both locks in a scratch copy and writes them to the ignored `dependency-candidates/` folder; copying a candidate in is that step.
+- `pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files. Normal commands never regenerate them. A dependency change is a deliberate, separate step that follows the `dependency-and-runtime-standards` skill: caret ranges in `package.json`, major or minor requirements in `Cargo.toml`, and the existing `=` and `~` constraints kept. `make dependency-candidates` re-resolves both locks in a scratch copy and writes them to the ignored `dependency-candidates/` folder; copying a candidate in is that step.
 
 **Interface**
 
@@ -171,10 +171,11 @@ Make one commit per logical change. Each commit does one thing and stands on its
 
 Project skills live in `.claude/skills/`, and `.agents/skills` links to the same folder. Read the matching `SKILL.md` before starting.
 
-| Skill           | Use it for                                                                  |
-| --------------- | --------------------------------------------------------------------------- |
-| `tauri-desktop` | Rust core, commands, capabilities, workers, storage, tray, menus, packaging |
-| `vue-frontend`  | Views, composables, IPC calls, i18n, CSS, Vitest and Playwright             |
-| `apple-design`  | Human Interface Guidelines reviews, accessibility, polish, and macOS fit    |
+| Skill                              | Use it for                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| `tauri-desktop`                    | Rust core, commands, capabilities, workers, storage, tray, menus, packaging      |
+| `vue-frontend`                     | Views, composables, IPC calls, i18n, CSS, Vitest and Playwright                  |
+| `apple-design`                     | Human Interface Guidelines reviews, accessibility, polish, and macOS fit         |
+| `dependency-and-runtime-standards` | Version bumps, added or removed dependencies, lockfiles, Rust and Node baselines |
 
-They adapt `engineering-desktop-app-engineer`, `engineering-frontend-developer`, and `design-apple` from the Agents catalog to this codebase. Catalog pages and Apple's guidelines are read on demand and not copied into this repository.
+The first three adapt `engineering-desktop-app-engineer`, `engineering-frontend-developer`, and `design-apple` from the Agents catalog to this codebase. Catalog pages and Apple's guidelines are read on demand and not copied into this repository.
