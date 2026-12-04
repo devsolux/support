@@ -43,6 +43,8 @@ if(name==='rustup'){
 if(args[0]==='--version') { console.log(name==='pnpm'?JSON.parse(readFileSync('package.json','utf8')).packageManager.split('@')[1]:name+' '+(pinned?'1.98.1':process.env.FAKE_RUST_VERSION??'1.98.1')+' (test)');process.exit(0); }
 appendFileSync(process.env.FAKE_LOG, (pinned?'pinned ':'')+name+' '+args.join(' ')+'\\n');
 if(process.env.FAIL_STEP===name+' '+args.join(' '))process.exit(7);
+if(name==='pnpm'&&args.includes('--lockfile-only'))writeFileSync('pnpm-lock.yaml','candidate\\n');
+if(name==='cargo'&&args[0]==='generate-lockfile')writeFileSync('src-tauri/Cargo.lock','candidate\\n');
 if(process.env.DRIFT_STEP===name+' '+args.join(' '))appendFileSync('pnpm-lock.yaml','\\n');
 if(name==='pnpm'&&args[0]==='install') {
   if(process.env.EMPTY_INSTALL==='true') process.exit(0);
@@ -275,6 +277,23 @@ test('hooks installs both Git hooks and rustfmt uses the pinned formatter', (t) 
   const format = f.task(['rustfmt']);
   assert.equal(format.status, 0, format.stderr);
   assert.equal(f.calls().at(-1), 'cargo fmt --manifest-path src-tauri/Cargo.toml --all');
+});
+test('dependency-candidates re-resolves in a scratch copy and leaves the reviewed locks alone', (t) => {
+  const f = fixture(t);
+  const locks = ['pnpm-lock.yaml', 'src-tauri/Cargo.lock'];
+  const before = locks.map((path) => readFileSync(join(f.dir, path), 'utf8'));
+  const result = f.run(['dependency-candidates']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    locks.map((path) => readFileSync(join(f.dir, path), 'utf8')),
+    before,
+  );
+  for (const name of ['pnpm-lock.yaml', 'Cargo.lock'])
+    assert.equal(readFileSync(join(f.dir, 'dependency-candidates', name), 'utf8'), 'candidate\n');
+  assert.deepEqual(f.calls(), [
+    'pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts',
+    'cargo generate-lockfile --manifest-path src-tauri/Cargo.toml',
+  ]);
 });
 test('clean preserves locks and unrelated data', (t) => {
   const f = fixture(t);

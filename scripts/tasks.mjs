@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
@@ -11,7 +12,15 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const windows = process.platform === 'win32';
 const rustPin = readFileSync(join(root, 'rust-toolchain.toml'), 'utf8').match(/channel\s*=\s*"([^"]+)"/)[1];
 const manifest = ['--manifest-path', 'src-tauri/Cargo.toml'];
-const generated = ['node_modules', 'dist', 'src-tauri/target', 'src-tauri/gen', 'test-results', 'playwright-report'];
+const generated = [
+  'node_modules',
+  'dist',
+  'src-tauri/target',
+  'src-tauri/gen',
+  'test-results',
+  'playwright-report',
+  'dependency-candidates',
+];
 const reviewed = [
   'package.json',
   'pnpm-lock.yaml',
@@ -52,11 +61,11 @@ function preferRustPin() {
   console.log(`Using the pinned Rust ${rustPin} from rustup ahead of the cargo on PATH.`);
 }
 
-export async function run(command, args, environment = {}) {
+export async function run(command, args, environment = {}, cwd = root) {
   console.log(`> ${command} ${args.join(' ')}`);
   await new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      cwd: root,
+      cwd,
       stdio: 'inherit',
       shell: windows,
       detached: !windows,
@@ -421,13 +430,45 @@ async function rustfmt() {
   await cargo('fmt', '--all');
 }
 
-const standalone = { doctor, security, audit, hooks, rustfmt, 'ci-linux': linuxCi };
+// Re-resolves both locks in a scratch copy, so the reviewed locks change only when someone copies a candidate in.
+async function dependencyCandidates() {
+  versions();
+  const work = mkdtempSync(join(tmpdir(), 'support-dependencies-'));
+  try {
+    for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', 'rust-toolchain.toml'])
+      cpSync(join(root, path), join(work, path));
+    const output = ['target', 'gen'].map((name) => join(root, 'src-tauri', name));
+    cpSync(join(root, 'src-tauri'), join(work, 'src-tauri'), {
+      recursive: true,
+      filter: (source) => !output.includes(source),
+    });
+    await run('pnpm', ['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts'], {}, work);
+    await run('cargo', ['generate-lockfile', ...manifest], {}, work);
+    const candidates = join(root, 'dependency-candidates');
+    mkdirSync(candidates, { recursive: true });
+    cpSync(join(work, 'pnpm-lock.yaml'), join(candidates, 'pnpm-lock.yaml'));
+    cpSync(join(work, 'src-tauri/Cargo.lock'), join(candidates, 'Cargo.lock'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  console.log('Candidates are in dependency-candidates/. Review them, then commit the dependency change on its own.');
+}
+
+const standalone = {
+  doctor,
+  security,
+  audit,
+  hooks,
+  rustfmt,
+  'ci-linux': linuxCi,
+  'dependency-candidates': dependencyCandidates,
+};
 
 async function main(task, option) {
   if (Object.hasOwn(standalone, task)) return standalone[task](option);
   if (task === 'clean') {
     // Fixed paths only. In particular, never follow CARGO_TARGET_DIR or delete app data.
-    for (const path of ['dist', 'src-tauri/target', 'test-results', 'playwright-report'])
+    for (const path of ['dist', 'src-tauri/target', 'test-results', 'playwright-report', 'dependency-candidates'])
       rmSync(join(root, path), { recursive: true, force: true });
     return;
   }

@@ -35,6 +35,7 @@ Use Make for full gates. It checks tool versions first and never updates locks.
 | `make ci`                           | `make verify`, then fail if a gate rewrote a manifest or lock                        |
 | `make ci-linux`                     | `make ci` in a local Ubuntu 24.04 container; `LINUX_PLATFORM=linux/amd64` for x86_64 |
 | `make hooks`                        | Git hooks: secrets, format, and lint on commit; tests and Trivy on push              |
+| `make dependency-candidates`        | Re-resolve both locks in a scratch copy into `dependency-candidates/`                |
 | `make security`                     | Secrets in every commit, fixable HIGH/CRITICAL advisories, workflow lint             |
 | `make audit`                        | `make security`, then Trivy, pnpm, and cargo advisories at every severity            |
 
@@ -109,7 +110,7 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 
 **Dependencies**
 
-- `pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files. Normal commands never regenerate them. A dependency change is a deliberate, separate step that keeps exact pins where they exist today.
+- `pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files. Normal commands never regenerate them. A dependency change is a deliberate, separate step that keeps exact pins where they exist today. `make dependency-candidates` re-resolves both locks in a scratch copy and writes them to the ignored `dependency-candidates/` folder; copying a candidate in is that step.
 
 **Interface**
 

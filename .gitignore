@@ -7,6 +7,7 @@ src-tauri/gen/
 # Test output and logs
 test-results/
 playwright-report/
+dependency-candidates/
 *.log
 
 # Local secrets. Support reads no settings from these files.
