@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +76,7 @@ if(name==='pnpm'&&args[0]==='install') {
     'cargo-audit',
     'docker',
     'pre-commit',
+    'launchctl',
   ])
     tool('bin', name, 0);
   for (const name of ['cargo', 'rustc']) tool('toolchain', name, 1);
@@ -295,6 +296,27 @@ test('dependency-candidates re-resolves in a scratch copy and leaves the reviewe
     'cargo generate-lockfile --manifest-path src-tauri/Cargo.toml',
   ]);
 });
+test(
+  'audit-schedule installs a weekly launchd job and audit-unschedule removes it',
+  { skip: process.platform !== 'darwin' },
+  (t) => {
+    const f = fixture(t);
+    const home = join(f.dir, 'home');
+    const plist = join(home, 'Library/LaunchAgents/com.support.desktop.audit.plist');
+    const result = f.run(['audit-schedule'], { HOME: home });
+    assert.equal(result.status, 0, result.stderr);
+    const job = readFileSync(plist, 'utf8');
+    assert.match(
+      job,
+      /<string>-C<\/string>\s*<string>[^<]*support path with spaces [^<]*<\/string>\s*<string>audit<\/string>/,
+    );
+    assert.match(job, /<key>Weekday<\/key>\s*<integer>1<\/integer>/);
+    assert.match(f.calls().at(-1), /^launchctl bootstrap gui\/\d+ .*com\.support\.desktop\.audit\.plist$/);
+    assert.equal(f.run(['audit-unschedule'], { HOME: home }).status, 0);
+    assert.ok(!existsSync(plist));
+    assert.match(f.calls().at(-1), /^launchctl bootout gui\/\d+\/com\.support\.desktop\.audit$/);
+  },
+);
 test('clean preserves locks and unrelated data', (t) => {
   const f = fixture(t);
   mkdirSync(join(f.dir, 'dist'));

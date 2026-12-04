@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
@@ -454,6 +454,67 @@ async function dependencyCandidates() {
   console.log('Candidates are in dependency-candidates/. Review them, then commit the dependency change on its own.');
 }
 
+const auditJob = 'com.support.desktop.audit';
+const xml = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+// launchd takes the place of a scheduled workflow. The job keeps the PATH of the shell that installed it.
+async function scheduleAudit(install) {
+  if (process.platform !== 'darwin') throw new Error('Scheduled audits use launchd and are available on macOS only.');
+  const plist = join(homedir(), 'Library/LaunchAgents', `${auditJob}.plist`);
+  const domain = `gui/${process.getuid()}`;
+  // bootout fails when the job is not loaded, which is the normal state before the first install.
+  probe('launchctl', ['bootout', `${domain}/${auditJob}`]);
+  if (!install) {
+    rmSync(plist, { force: true });
+    console.log('The weekly audit is removed.');
+    return;
+  }
+  const log = join(homedir(), 'Library/Logs/support-audit.log');
+  mkdirSync(dirname(plist), { recursive: true });
+  mkdirSync(dirname(log), { recursive: true });
+  writeFileSync(
+    plist,
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${auditJob}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/make</string>
+    <string>-C</string>
+    <string>${xml(root)}</string>
+    <string>audit</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${xml(process.env.PATH)}</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>${xml(log)}</string>
+  <key>StandardErrorPath</key>
+  <string>${xml(log)}</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>
+`,
+  );
+  await run('launchctl', ['bootstrap', domain, plist]);
+  console.log(`make audit runs every Monday at 09:00 and appends to ${log}.`);
+}
+
 const standalone = {
   doctor,
   security,
@@ -462,6 +523,8 @@ const standalone = {
   rustfmt,
   'ci-linux': linuxCi,
   'dependency-candidates': dependencyCandidates,
+  'audit-schedule': () => scheduleAudit(true),
+  'audit-unschedule': () => scheduleAudit(false),
 };
 
 async function main(task, option) {

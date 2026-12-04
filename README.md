@@ -110,6 +110,8 @@ make audit      # make security, then Trivy, pnpm audit, and cargo audit at ever
 
 `make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings, and fails when pnpm audit or cargo audit reports a vulnerability. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing.
 
+`make audit-schedule` installs a launchd agent (`~/Library/LaunchAgents/com.support.desktop.audit.plist`) that runs `make audit` every Monday at 09:00 with the `PATH` of the shell that installed it, and appends the output to `~/Library/Logs/support-audit.log`. A missed run starts when the Mac wakes. `make audit-unschedule` removes it.
+
 Nothing runs on GitHub. The local gates above replace hosted CI, and `make check` rejects a workflow that runs on anything other than a `v*` tag push or a manual dispatch. Windows and Intel macOS builds have no local gate and need their own hardware.
 
 ## Telephony implementation status
