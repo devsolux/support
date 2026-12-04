@@ -1,0 +1,41 @@
+# Local Git gates in place of hosted CI. Install them with make hooks.
+# Every hook runs an installed tool, so nothing is downloaded; make doctor lists any that are missing.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner --verbose
+        language: system
+        pass_filenames: false
+      - id: prettier
+        name: Prettier
+        entry: pnpm exec prettier --write --ignore-unknown
+        language: system
+        types: [text]
+      - id: eslint
+        name: ESLint
+        entry: pnpm exec eslint --max-warnings 0 --no-warn-ignored
+        language: system
+        files: \.(?:js|mjs|ts|vue)$
+      - id: rustfmt
+        name: rustfmt (pinned toolchain)
+        entry: node scripts/tasks.mjs rustfmt
+        language: system
+        files: ^src-tauri/.*\.rs$
+        pass_filenames: false
+      - id: source-contracts
+        name: Source contracts
+        entry: node scripts/check-project.mjs
+        language: system
+        pass_filenames: false
+      # Pre-push checks the working tree, so commit or stash anything that is not being pushed.
+      - id: local-ci
+        name: Checks, tests, and security scans
+        entry: node scripts/tasks.mjs pre-push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

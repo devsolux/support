@@ -89,6 +89,8 @@ make verify
 
 `make ci` runs `make verify` and then fails if any gate rewrote a manifest or lock. `make ci-linux` runs the same gate in an Ubuntu 24.04 container through Docker with the pinned Node, pnpm, Rust, and Playwright versions. It copies the source tree into the container and keeps the Cargo, pnpm, and build caches in named Docker volumes (`support-ci-*`). On Apple Silicon it runs natively as `linux/arm64`; `make ci-linux LINUX_PLATFORM=linux/amd64` emulates x86_64 and is much slower. Windows and Intel macOS still need a native workstation.
 
+`make hooks` installs the Git hooks in `.pre-commit-config.yaml` and needs pre-commit, gitleaks, and trivy (`brew install pre-commit gitleaks trivy`). Before a commit, the hooks scan staged changes for secrets, apply Prettier and the pinned rustfmt, and run ESLint and the source contracts. Before a push, they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree rather than the pushed commits, and Playwright needs port 1420 free.
+
 `make build` builds the production frontend and native executable without bundling or signing. `make package` creates platform bundles with locked resolution, without publishing. On macOS, expected outputs are `dist/`, `src-tauri/target/release/support`, and `src-tauri/target/release/bundle/` (application and DMG). Signing/notarization and installation testing remain separate gates. `make clean` removes only generated build/test directories, preserving locks, models, backups, and workspace data. Make serializes these tasks even with `-j`.
 
 To select an isolated synthetic workspace for a debug smoke test, use the compile-time `isolated-workspace` feature:

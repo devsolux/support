@@ -73,6 +73,7 @@ if(name==='pnpm'&&args[0]==='install') {
     'zizmor',
     'cargo-audit',
     'docker',
+    'pre-commit',
   ])
     tool('bin', name, 0);
   for (const name of ['cargo', 'rustc']) tool('toolchain', name, 1);
@@ -84,8 +85,16 @@ if(name==='pnpm'&&args[0]==='install') {
   };
   const run = (args, extra = {}) =>
     spawnSync('make', args, { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8', timeout: 15_000 });
+  // Hook-only tasks are not Make targets, so the Git hooks call the task runner directly.
+  const task = (args, extra = {}) =>
+    spawnSync(process.execPath, ['scripts/tasks.mjs', ...args], {
+      cwd: dir,
+      env: { ...env, ...extra },
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
   const calls = () => readFileSync(log, 'utf8').trim().split('\n');
-  return { dir, run, calls };
+  return { dir, run, task, calls };
 }
 test('help is the safe default and does not invoke dependency tools', (t) => {
   const f = fixture(t);
@@ -245,6 +254,27 @@ test('ci-linux builds the pinned toolchain image and runs make ci on a copy of a
   const unsupported = f.run(['ci-linux', 'LINUX_PLATFORM=linux/riscv64']);
   assert.notEqual(unsupported.status, 0);
   assert.equal(f.calls().length, 2);
+});
+test('pre-push runs every gate except the release build, then the security scans', (t) => {
+  const f = fixture(t);
+  const result = f.task(['pre-push']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(f.calls().includes('pnpm test:ui'));
+  assert.ok(!f.calls().includes('pnpm desktop:build'));
+  assert.match(f.calls().at(-1), /^trivy fs /);
+});
+test('a failing test stops pre-push before the security scans', (t) => {
+  const f = fixture(t);
+  assert.notEqual(f.task(['pre-push'], { FAIL_STEP: 'pnpm test:unit' }).status, 0);
+  assert.equal(f.calls().at(-1), 'pnpm test:unit');
+});
+test('hooks installs both Git hooks and rustfmt uses the pinned formatter', (t) => {
+  const f = fixture(t);
+  assert.equal(f.run(['hooks']).status, 0);
+  assert.deepEqual(f.calls(), ['pre-commit install']);
+  const format = f.task(['rustfmt']);
+  assert.equal(format.status, 0, format.stderr);
+  assert.equal(f.calls().at(-1), 'cargo fmt --manifest-path src-tauri/Cargo.toml --all');
 });
 test('clean preserves locks and unrelated data', (t) => {
   const f = fixture(t);

@@ -26,6 +26,7 @@ const localTools = {
   zizmor: 'brew install zizmor',
   'cargo-audit': 'cargo install cargo-audit --locked',
   docker: 'install Docker Desktop and start it',
+  'pre-commit': 'brew install pre-commit',
 };
 
 function probe(command, args, env = process.env) {
@@ -409,7 +410,18 @@ async function linuxCi(platform) {
   ]);
 }
 
-const standalone = { doctor, security, audit, 'ci-linux': linuxCi };
+async function hooks() {
+  for (const tool of ['pre-commit', 'gitleaks', 'trivy']) requireTool(tool);
+  await run('pre-commit', ['install']);
+}
+
+// The pre-commit hook needs the pinned rustfmt even when another cargo comes first on PATH.
+async function rustfmt() {
+  versions();
+  await cargo('fmt', '--all');
+}
+
+const standalone = { doctor, security, audit, hooks, rustfmt, 'ci-linux': linuxCi };
 
 async function main(task, option) {
   if (Object.hasOwn(standalone, task)) return standalone[task](option);
@@ -433,9 +445,16 @@ async function main(task, option) {
     await pnpm(task === 'dev' ? 'desktop:dev' : 'dev');
     return;
   }
+  const gates = ['format-check', 'check', 'lint', 'test', 'test-sip', 'test-ui', 'build'];
+  if (task === 'pre-push') {
+    // The release build is slow and adds no test coverage; make ci still runs it.
+    for (const step of gates.filter((step) => step !== 'build')) await gate(step);
+    await security();
+    return;
+  }
   if (task === 'verify' || task === 'ci') {
     const before = fingerprints();
-    for (const step of ['format-check', 'check', 'lint', 'test', 'test-sip', 'test-ui', 'build']) await gate(step);
+    for (const step of gates) await gate(step);
     // Hosted CI diffed a clean checkout. A local tree can hold deliberate edits, so compare contents instead.
     const after = fingerprints();
     const changed = reviewed.filter((_, index) => after[index] !== before[index]);

@@ -34,6 +34,7 @@ Use Make for full gates. It checks tool versions first and never updates locks.
 | `make verify`                       | All gates in order, ending with the build                                            |
 | `make ci`                           | `make verify`, then fail if a gate rewrote a manifest or lock                        |
 | `make ci-linux`                     | `make ci` in a local Ubuntu 24.04 container; `LINUX_PLATFORM=linux/amd64` for x86_64 |
+| `make hooks`                        | Git hooks: secrets, format, and lint on commit; tests and Trivy on push              |
 | `make security`                     | Secrets in every commit, fixable HIGH/CRITICAL advisories, workflow lint             |
 | `make audit`                        | `make security`, then Trivy, pnpm, and cargo advisories at every severity            |
 
@@ -155,7 +156,9 @@ This repository uses only the `main` branch. Work and commit directly on `main`,
 
 Make one commit per logical change. Each commit does one thing and stands on its own, so unrelated work from the same session gets separate commits. Stage files by name rather than sweeping everything in.
 
-`make github-push` stages everything with `git add -A`, folds anything uncommitted into a single commit, and pushes without running any gate. Commit each logical change yourself first, run the checks, and keep `.gitignore` current. Secrets, signing material, speech models, `.support` backups, and audio never belong in the repository.
+`make hooks` installs the hooks in `.pre-commit-config.yaml`. Before a commit they scan staged changes with gitleaks, apply Prettier and the pinned rustfmt, and run ESLint and the source contracts. Before a push they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree, so commit or stash anything that is not being pushed, and keep port 1420 free for Playwright.
+
+`make github-push` stages everything with `git add -A`, folds anything uncommitted into a single commit, and pushes. The pre-push hook is its only gate. Commit each logical change yourself first, run the checks, and keep `.gitignore` current. Secrets, signing material, speech models, `.support` backups, and audio never belong in the repository.
 
 ## Skills
 

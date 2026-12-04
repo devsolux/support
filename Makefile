@@ -8,7 +8,7 @@ endif
 .NOTPARALLEL:
 
 .PHONY: help doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci \
-	security audit clean
+	security audit hooks clean
 help:
 	@printf '%s\n' 'Support 1.0.0 desktop development' \
 	  '  make doctor        Diagnose tools and native prerequisites (read only)' \
@@ -29,10 +29,11 @@ help:
 	  '  make security      Secrets in history, fixable HIGH/CRITICAL advisories, workflow lint' \
 	  '  make audit         security plus advisory reports at every severity' \
 	  '  make ci-linux      make ci in a local Ubuntu 24.04 container; LINUX_PLATFORM=linux/amd64 for x86_64' \
+	  '  make hooks         Install the pre-commit (format, lint, secrets) and pre-push (tests, Trivy) hooks' \
 	  '  make clean         Remove generated build/test artifacts only'
 
 doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci security \
-	audit clean:
+	audit hooks clean:
 	@node "scripts/tasks.mjs" "$@"
 
 # Empty means the host architecture, which Docker runs without emulation.
