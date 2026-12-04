@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (name) => readFile(join(root, name), 'utf8');
@@ -116,6 +117,39 @@ for (const key of [
   assert.ok(Object.hasOwn(reference, key), `Missing stable label: ${key}`);
 assert.ok(!/HttpServer|axum::Router|actix_web::/.test(native), 'No application API server is allowed.');
 assert.equal((await read('.nvmrc')).trim(), (await read('.node-version')).trim(), 'Node pins must match.');
+// GitHub Actions is for releases only. Every check, test, and scan runs locally, so a hosted run costs nothing by default.
+const workflowDirectory = join(root, '.github/workflows');
+const workflows = existsSync(workflowDirectory)
+  ? (await readdir(workflowDirectory)).filter((name) => /\.ya?ml$/.test(name))
+  : [];
+for (const name of workflows) {
+  const source = await read(`.github/workflows/${name}`);
+  const workflow = parse(source);
+  const on = workflow.on;
+  const triggers =
+    typeof on === 'string' ? { [on]: null } : Array.isArray(on) ? Object.fromEntries(on.map((key) => [key, null])) : on;
+  assert.ok(triggers && Object.keys(triggers).length, `${name} has no trigger.`);
+  for (const [trigger, filter] of Object.entries(triggers)) {
+    if (trigger === 'workflow_dispatch') continue;
+    assert.equal(
+      trigger,
+      'push',
+      `${name} runs on ${trigger}. Workflows run only on a version tag or manual dispatch.`,
+    );
+    assert.deepEqual(Object.keys(filter ?? {}), ['tags'], `${name} must run on push only for tags.`);
+    assert.ok(
+      [filter.tags].flat().every((tag) => /^v/.test(tag)),
+      `${name} must run only on v* version tags.`,
+    );
+  }
+  assert.deepEqual(workflow.permissions, { contents: 'read' }, `${name} needs top-level permissions: contents: read.`);
+  assert.ok(workflow.concurrency, `${name} needs a concurrency group.`);
+  for (const [, action] of source.matchAll(/^\s*(?:-\s*)?uses:\s*['"]?([^\s'"#]+)/gm))
+    assert.ok(
+      action.startsWith('./') || /@[0-9a-f]{40}$/.test(action),
+      `${name} must pin ${action} to a full commit SHA.`,
+    );
+}
 for (const path of sourcePaths) {
   const text = await readFile(path, 'utf8');
   for (const match of text.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
@@ -149,5 +183,5 @@ for (const path of allFiles) {
   }
 }
 console.log(
-  `Support project checks passed: version, desktop configuration, ${locales.length} locales × ${keys.length} messages, ${declarations.length} native command registrations, and source boundaries.`,
+  `Support project checks passed: version, desktop configuration, ${locales.length} locales × ${keys.length} messages, ${declarations.length} native command registrations, ${workflows.length} release workflows, and source boundaries.`,
 );

@@ -93,7 +93,7 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 
 - macOS: `entitlements.plist` grants audio input and `Info.plist` holds the microphone purpose string. Update that string if microphone use changes. The minimum system is macOS 13.
 - The WebView differs by platform: WKWebView, WebView2, and WebKitGTK. Passing Playwright in Chromium proves nothing about native rendering, so say which platforms were actually run.
-- Use `CmdOrCtrl` in accelerators, and gate platform code with `cfg`. CI builds Linux, Windows, and both macOS architectures, but only on manual dispatch.
+- Use `CmdOrCtrl` in accelerators, and gate platform code with `cfg`. Local gates cover the host and Linux (`make ci-linux`). Nothing builds Windows or Intel macOS, so say when platform code there was not exercised.
 - The `isolated-workspace` feature gives a debug smoke test its own data directory and keychain service:
 
   ```sh

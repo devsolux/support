@@ -176,7 +176,7 @@ test('missing locks are never manufactured by setup', (t) => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing pnpm-lock.yaml/);
 });
-test('supported Node versions do not have to match the recommended CI pin', (t) => {
+test('supported Node versions do not have to match the recommended .node-version pin', (t) => {
   const f = fixture(t);
   writeFileSync(join(f.dir, '.node-version'), '24.20.0');
   const result = f.run(['check']);

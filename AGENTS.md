@@ -117,6 +117,11 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 - Every label goes through `t('literalKey')`. All seven locales need the same keys and placeholders, with real translations.
 - Fonts and icons are local. Nothing loads from a CDN.
 
+**CI and releases**
+
+- Every check, test, and scan runs locally. Do not add a workflow for CI, tests, linting, security scans, Dependabot, or anything scheduled. The local replacement is a Make target or a hook.
+- GitHub Actions is reserved for releases. A workflow runs only on `push: tags: ['v*']` or `workflow_dispatch`, sets top-level `permissions: contents: read` with any write grant on the job, has a `concurrency` group, and pins every action to a full commit SHA. `make check` enforces this, and `make security` runs actionlint and zizmor on any workflow. None exists yet, because signing and publication are not set up.
+
 **Product boundary**
 
 - Voice calls are blocked. A signaling result reads "Connection checked", never "Ready for calls".
@@ -147,7 +152,7 @@ The application has no mock backend. Test adapters stay in `tests/`.
 ## Finishing work
 
 - Run the narrowest gates that cover the change, then `make verify` for anything that crosses the IPC boundary or changes shared behavior.
-- CI is manual (`workflow_dispatch`), so a push proves nothing. Local gates are the evidence.
+- There is no hosted CI, so a push proves nothing. Local gates are the evidence: `make ci`, `make ci-linux`, `make security`, and the pre-push hook. No gate builds Windows or Intel macOS.
 - Say what was not exercised. `make dev-web` and the Playwright adapter never touch real native code, so native behavior needs `make dev` on the platform in question.
 - Signing, notarization, and an updater are not set up. Do not describe a build as release-ready.
 

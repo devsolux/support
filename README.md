@@ -48,7 +48,7 @@ Current bounded capacities are 1,000 notes, 1,000 intakes, 1,000 delivery record
 
 ## Development
 
-Use Node **24 or newer**, pnpm **12.16.1**, and Rust **1.98.1**. The Node version files and CI use **24.21.0**; `package.json` and the install check accept any Node 24 or newer. `make doctor` checks the supported Node range and exact pnpm/Rust versions. Node is a development tool, not a shipped sidecar. Install Node from [nodejs.org](https://nodejs.org/en/download), then install pnpm explicitly (Corepack is optional):
+Use Node **24 or newer**, pnpm **12.16.1**, and Rust **1.98.1**. The Node version files pin **24.21.0**; `package.json` and the install check accept any Node 24 or newer. `make doctor` checks the supported Node range and exact pnpm/Rust versions. Node is a development tool, not a shipped sidecar. Install Node from [nodejs.org](https://nodejs.org/en/download), then install pnpm explicitly (Corepack is optional):
 
 ```sh
 npm install --global pnpm@12.16.1
@@ -80,7 +80,7 @@ For deterministic validation, install the browser test runner once:
 
 ```sh
 pnpm exec playwright install chromium
-# On Linux CI, install its system prerequisites too:
+# On Linux, install its system prerequisites too:
 # pnpm exec playwright install --with-deps chromium
 make verify
 ```
@@ -108,7 +108,9 @@ make security   # gitleaks over every commit, Trivy for fixable HIGH/CRITICAL ad
 make audit      # make security, then Trivy, pnpm audit, and cargo audit at every severity
 ```
 
-`make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings, and fails when pnpm audit or cargo audit reports a vulnerability. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing. CI validates source/UI checks separately from the native Linux, Windows, macOS Intel, and macOS Apple Silicon build matrix, and retains qualification artifacts without publishing a release.
+`make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings, and fails when pnpm audit or cargo audit reports a vulnerability. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing.
+
+Nothing runs on GitHub. The local gates above replace hosted CI, and `make check` rejects a workflow that runs on anything other than a `v*` tag push or a manual dispatch. Windows and Intel macOS builds have no local gate and need their own hardware.
 
 ## Telephony implementation status
 
