@@ -17,24 +17,25 @@ Support is a private desktop workspace for dictation, notes, reference documents
 
 Use Make for full gates. It checks tool versions first and never updates locks.
 
-| Command                             | Purpose                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------- |
-| `make doctor`                       | Diagnose tools and native prerequisites (read only)                       |
-| `make setup`                        | Frozen JavaScript install and locked Cargo fetch                          |
-| `make dev`                          | Desktop app with hot reload; port 1420 must be free                       |
-| `make dev-web`                      | Frontend preview only; native features are unavailable                    |
-| `make check`                        | Locks, source contracts, Vue types, `cargo check`                         |
-| `make lint`                         | ESLint and Clippy; warnings are errors                                    |
-| `make format` / `make format-check` | Prettier and rustfmt                                                      |
-| `make test`                         | Node domain tests and Rust tests, excluding `telephony::`                 |
-| `make test-sip`                     | Rust telephony tests against local synthetic peers                        |
-| `make test-ui`                      | Vitest components and Playwright Chromium                                 |
-| `make build`                        | Production frontend and native executable, no bundles                     |
-| `make package`                      | Platform bundles, never published                                         |
-| `make verify`                       | All gates in order, ending with the build                                 |
-| `make ci`                           | `make verify`, then fail if a gate rewrote a manifest or lock             |
-| `make security`                     | Secrets in every commit, fixable HIGH/CRITICAL advisories, workflow lint  |
-| `make audit`                        | `make security`, then Trivy, pnpm, and cargo advisories at every severity |
+| Command                             | Purpose                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| `make doctor`                       | Diagnose tools and native prerequisites (read only)                                  |
+| `make setup`                        | Frozen JavaScript install and locked Cargo fetch                                     |
+| `make dev`                          | Desktop app with hot reload; port 1420 must be free                                  |
+| `make dev-web`                      | Frontend preview only; native features are unavailable                               |
+| `make check`                        | Locks, source contracts, Vue types, `cargo check`                                    |
+| `make lint`                         | ESLint and Clippy; warnings are errors                                               |
+| `make format` / `make format-check` | Prettier and rustfmt                                                                 |
+| `make test`                         | Node domain tests and Rust tests, excluding `telephony::`                            |
+| `make test-sip`                     | Rust telephony tests against local synthetic peers                                   |
+| `make test-ui`                      | Vitest components and Playwright Chromium                                            |
+| `make build`                        | Production frontend and native executable, no bundles                                |
+| `make package`                      | Platform bundles, never published                                                    |
+| `make verify`                       | All gates in order, ending with the build                                            |
+| `make ci`                           | `make verify`, then fail if a gate rewrote a manifest or lock                        |
+| `make ci-linux`                     | `make ci` in a local Ubuntu 24.04 container; `LINUX_PLATFORM=linux/amd64` for x86_64 |
+| `make security`                     | Secrets in every commit, fixable HIGH/CRITICAL advisories, workflow lint             |
+| `make audit`                        | `make security`, then Trivy, pnpm, and cargo advisories at every severity            |
 
 Faster checks while iterating:
 

@@ -28,11 +28,18 @@ help:
 	  '  make ci            verify, then fail if a gate rewrote a manifest or lock' \
 	  '  make security      Secrets in history, fixable HIGH/CRITICAL advisories, workflow lint' \
 	  '  make audit         security plus advisory reports at every severity' \
+	  '  make ci-linux      make ci in a local Ubuntu 24.04 container; LINUX_PLATFORM=linux/amd64 for x86_64' \
 	  '  make clean         Remove generated build/test artifacts only'
 
 doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci security \
 	audit clean:
 	@node "scripts/tasks.mjs" "$@"
+
+# Empty means the host architecture, which Docker runs without emulation.
+LINUX_PLATFORM ?=
+.PHONY: ci-linux
+ci-linux:
+	@node "scripts/tasks.mjs" "$@" "$(LINUX_PLATFORM)"
 
 VERSION ?= 1.0.0
 

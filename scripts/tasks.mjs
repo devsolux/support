@@ -25,6 +25,7 @@ const localTools = {
   actionlint: 'brew install actionlint',
   zizmor: 'brew install zizmor',
   'cargo-audit': 'cargo install cargo-audit --locked',
+  docker: 'install Docker Desktop and start it',
 };
 
 function probe(command, args, env = process.env) {
@@ -360,10 +361,58 @@ async function gate(task) {
   }
 }
 
-const standalone = { doctor, security, audit };
+async function linuxCi(platform) {
+  requireTool('docker');
+  const arch = (platform || `linux/${process.arch === 'x64' ? 'amd64' : process.arch}`).replace(/^linux\//, '');
+  if (!['arm64', 'amd64'].includes(arch)) throw new Error(`Use linux/arm64 or linux/amd64, not ${platform}.`);
+  const image = `support-ci-linux:${arch}`;
+  const pins = {
+    NODE_VERSION: readFileSync(join(root, '.node-version'), 'utf8').trim(),
+    PNPM_VERSION: pkg.packageManager.split('@')[1],
+    RUST_VERSION: rustPin,
+    PLAYWRIGHT_VERSION: pkg.devDependencies['@playwright/test'],
+  };
+  const buildArgs = Object.entries(pins).flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]);
+  await run('docker', [
+    'build',
+    '--platform',
+    `linux/${arch}`,
+    '--tag',
+    image,
+    ...buildArgs,
+    '--file',
+    'scripts/ci/linux.Dockerfile',
+    'scripts/ci',
+  ]);
+  // The container works on a copy: host node_modules hold macOS binaries, and the source mount stays read only.
+  const excludes = [...generated, '.git'].map((path) => `--exclude=./${path}`).join(' ');
+  const script = `tar -C /src ${excludes} -cf - . | tar -C /work -xf - && exec node scripts/tasks.mjs ci`;
+  const volumes = [
+    `${root}:/src:ro`,
+    `support-ci-cargo-${arch}:/home/ci/.cargo/registry`,
+    `support-ci-pnpm-${arch}:/home/ci/.local/share/pnpm`,
+    `support-ci-target-${arch}:/work/src-tauri/target`,
+  ].flatMap((volume) => ['--volume', volume]);
+  await run('docker', [
+    'run',
+    '--rm',
+    '--platform',
+    `linux/${arch}`,
+    '--shm-size=1g',
+    ...volumes,
+    image,
+    'bash',
+    '-o',
+    'pipefail',
+    '-c',
+    script,
+  ]);
+}
 
-async function main(task) {
-  if (Object.hasOwn(standalone, task)) return standalone[task]();
+const standalone = { doctor, security, audit, 'ci-linux': linuxCi };
+
+async function main(task, option) {
+  if (Object.hasOwn(standalone, task)) return standalone[task](option);
   if (task === 'clean') {
     // Fixed paths only. In particular, never follow CARGO_TARGET_DIR or delete app data.
     for (const path of ['dist', 'src-tauri/target', 'test-results', 'playwright-report'])
@@ -398,7 +447,7 @@ async function main(task) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main(process.argv[2]).catch((error) => {
+  main(process.argv[2], process.argv[3]).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });

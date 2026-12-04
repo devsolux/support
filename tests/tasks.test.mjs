@@ -62,7 +62,18 @@ if(name==='pnpm'&&args[0]==='install') {
       { mode: 0o755 },
     );
   };
-  for (const name of ['pnpm', 'cargo', 'rustc', 'rustup', 'gitleaks', 'trivy', 'actionlint', 'zizmor', 'cargo-audit'])
+  for (const name of [
+    'pnpm',
+    'cargo',
+    'rustc',
+    'rustup',
+    'gitleaks',
+    'trivy',
+    'actionlint',
+    'zizmor',
+    'cargo-audit',
+    'docker',
+  ])
     tool('bin', name, 0);
   for (const name of ['cargo', 'rustc']) tool('toolchain', name, 1);
   const log = join(dir, 'calls');
@@ -219,6 +230,21 @@ test('audit runs every scanner before failing on findings', (t) => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Audit needs review: pnpm audit\./);
   assert.equal(f.calls().at(-1), 'cargo audit --file src-tauri/Cargo.lock');
+});
+test('ci-linux builds the pinned toolchain image and runs make ci on a copy of a read-only mount', (t) => {
+  const f = fixture(t);
+  const result = f.run(['ci-linux', 'LINUX_PLATFORM=linux/amd64']);
+  assert.equal(result.status, 0, result.stderr);
+  const [build, start] = f.calls();
+  assert.match(build, /^docker build --platform linux\/amd64 --tag support-ci-linux:amd64 /);
+  assert.ok(build.includes(`NODE_VERSION=${process.versions.node} `));
+  assert.match(build, /PNPM_VERSION=\d+\.\d+\.\d+ .*RUST_VERSION=1\.98\.1 .*PLAYWRIGHT_VERSION=\d/);
+  // macOS resolves the temporary directory through /private, so match the fixture's own folder name.
+  assert.match(start, /--volume \S*\/support path with spaces [^:]*:\/src:ro /);
+  assert.match(start, /--exclude=\.\/node_modules .*exec node scripts\/tasks\.mjs ci$/);
+  const unsupported = f.run(['ci-linux', 'LINUX_PLATFORM=linux/riscv64']);
+  assert.notEqual(unsupported.status, 0);
+  assert.equal(f.calls().length, 2);
 });
 test('clean preserves locks and unrelated data', (t) => {
   const f = fixture(t);
