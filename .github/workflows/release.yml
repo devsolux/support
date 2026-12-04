@@ -1,0 +1,361 @@
+# Builds, signs, and drafts a release for a v* tag. Every check, test, and scan runs locally first, so this workflow
+# only packages what the pre-push gates already passed. Nothing here publishes: a person reviews the draft.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Cancelling would abandon a notarization in progress.
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Match tag and version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a tag on main that matches package.json
+        id: version
+        run: |
+          version=$(jq -r .version package.json)
+          release=false
+          # A dispatch from a branch builds and signs without drafting a release.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in package.json."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Tag $GITHUB_REF_NAME points to a commit that is not on main."
+              exit 1
+            fi
+            release=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: prepare
+    # Signing secrets belong to this environment. Restrict it to v* tags in the repository settings.
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 24.04 matches make ci-linux and keeps the glibc floor low enough for current LTS systems.
+          - platform: linux
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - platform: windows
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+          - platform: macos
+            os: macos-26-intel
+            target: x86_64-apple-darwin
+          - platform: macos
+            os: macos-26
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Platform signing needs every credential of its set. A partial set fails here instead of shipping bundles that
+      # look signed but that Gatekeeper or SmartScreen rejects. With no credentials, the bundles get a cosign signature.
+      - name: Choose signing
+        id: signing
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          count() {
+            local set=0 name
+            for name in "$@"; do
+              if [ -n "${!name}" ]; then set=$((set + 1)); fi
+            done
+            echo "$set"
+          }
+          mode=cosign
+          case "$PLATFORM" in
+            macos)
+              certificate=$(count APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY)
+              account=$(count APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
+              key=$(count APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_P8)
+              case "$certificate:$account:$key" in
+                0:0:0) ;;
+                3:3:0 | 3:0:3 | 3:3:3) mode=native ;;
+                *)
+                  echo "::error::Apple secrets are incomplete. Set APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, and APPLE_SIGNING_IDENTITY, with APPLE_ID, APPLE_PASSWORD, and APPLE_TEAM_ID or with APPLE_API_ISSUER, APPLE_API_KEY, and APPLE_API_KEY_P8. Or set none of them."
+                  exit 1
+                  ;;
+              esac
+              ;;
+            windows)
+              case "$(count WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD)" in
+                0) ;;
+                2) mode=native ;;
+                *)
+                  echo "::error::Windows secrets are incomplete. Set both WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD, or neither."
+                  exit 1
+                  ;;
+              esac
+              ;;
+          esac
+          if [ "$mode" = native ]; then
+            echo "::notice::$PLATFORM bundles are signed with the platform certificate."
+          else
+            echo "::notice::$PLATFORM has no platform signing secrets, so its bundles get a cosign signature instead."
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          # A cache restored into a release build could carry poisoned packages.
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang cmake file libasound2-dev \
+            libayatana-appindicator3-dev libclang-dev libdbus-1-dev libgtk-3-dev librsvg2-dev libssl-dev \
+            libwebkit2gtk-4.1-dev patchelf pkg-config xdg-utils
+      - name: Locate libclang
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $library = Join-Path $env:ProgramFiles 'LLVM\bin'
+          if (-not (Test-Path (Join-Path $library 'libclang.dll'))) { throw 'LLVM with libclang is required.' }
+          "LIBCLANG_PATH=$library" >> $env:GITHUB_ENV
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          # Git for Windows checks out with CRLF line endings.
+          channel=$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel *= *"\(.*\)"$/\1/p')
+          if [ -z "$channel" ]; then
+            echo "::error::rust-toolchain.toml names no channel."
+            exit 1
+          fi
+          rustup toolchain install "$channel" --profile minimal --target "$TARGET" --no-self-update
+          rustc --version
+
+      - name: Install locked JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Require reviewed dependency locks
+        run: pnpm check:locked
+
+      - name: Import the Windows signing certificate
+        id: windows-certificate
+        if: runner.os == 'Windows' && steps.signing.outputs.mode == 'native'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+              Where-Object HasPrivateKey | Select-Object -First 1
+          } finally {
+            Remove-Item $pfx -ErrorAction SilentlyContinue
+          }
+          if (-not $certificate) { throw 'WINDOWS_CERTIFICATE holds no certificate with a private key.' }
+          $config = Join-Path $env:RUNNER_TEMP 'windows-signing.json'
+          @{ bundle = @{ windows = @{
+            certificateThumbprint = $certificate.Thumbprint
+            digestAlgorithm = 'sha256'
+            timestampUrl = $env:TIMESTAMP_URL
+          } } } | ConvertTo-Json -Depth 4 | Set-Content -Path $config -Encoding utf8
+          "config=$config" >> $env:GITHUB_OUTPUT
+
+      - name: Build macOS bundles
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          SIGNING: ${{ steps.signing.outputs.mode }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          # Tauri treats an empty variable as a value, so unused credentials must not reach it.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD \
+            APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_P8; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
+          if [ "$SIGNING" = native ]; then
+            if [ -n "${APPLE_API_KEY_P8:-}" ]; then
+              export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+              (umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH")
+              unset APPLE_API_KEY_P8
+            fi
+            pnpm tauri build --target "$TARGET" -- --locked
+          else
+            # Ad-hoc signing seals the bundle so Apple silicon runs it once the quarantine flag is cleared.
+            pnpm tauri build --target "$TARGET" --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
+          fi
+      - name: Build Linux and Windows bundles
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          SIGNING_CONFIG: ${{ steps.windows-certificate.outputs.config }}
+          # The AppImage tools are AppImages themselves, and the runner has no FUSE 2.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          args=(--target "$TARGET")
+          if [ -n "$SIGNING_CONFIG" ]; then args+=(--config "$SIGNING_CONFIG"); fi
+          pnpm tauri build "${args[@]}" -- --locked
+      - name: Reject manifest or lock drift
+        shell: bash
+        run: git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml src-tauri/Cargo.toml src-tauri/Cargo.lock
+
+      - name: Collect bundles
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          shopt -s nullglob
+          bundle="src-tauri/target/$TARGET/release/bundle"
+          files=("$bundle"/dmg/*.dmg "$bundle"/msi/*.msi "$bundle"/nsis/*.exe "$bundle"/deb/*.deb \
+            "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::$bundle holds no installers."
+            exit 1
+          fi
+          mkdir -p release
+          cp -- "${files[@]}" release/
+          ls -l release
+      # The artifact name carries the signing mode, so the cosign job picks only bundles without platform signing.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.target }}-${{ steps.signing.outputs.mode }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+          # Installers are compressed already.
+          compression-level: 0
+
+  cosign:
+    name: Sign with cosign
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # A separate job keeps the OIDC token away from dependency build scripts. It runs no repository code.
+    permissions:
+      id-token: write # Keyless signing with a Sigstore certificate for this workflow
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*-cosign
+          path: unsigned
+          merge-multiple: true
+      - name: Sign and verify bundles without platform signing
+        run: |
+          shopt -s nullglob
+          files=(unsigned/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No bundle needs a cosign signature, but the Linux build always does."
+            exit 1
+          fi
+          mkdir signatures
+          for file in "${files[@]}"; do
+            bundle="signatures/$(basename "$file").sigstore.json"
+            cosign sign-blob --yes --bundle "$bundle" "$file"
+            cosign verify-blob --bundle "$bundle" \
+              --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cosign-signatures
+          path: signatures/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Draft the GitHub release
+    if: needs.prepare.outputs.release == 'true'
+    needs: [prepare, build, cosign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Create the draft release and upload its assets
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cosign-signatures
+          path: release
+      - name: Write checksums
+        working-directory: release
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      # A published release is never changed. A draft from an earlier attempt gets the new assets.
+      - name: Create or update the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
+          case "$draft" in
+            missing)
+              gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+                --title "Support $VERSION" --generate-notes
+              ;;
+            true) gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber ;;
+            *)
+              echo "::error::Release $TAG is already published, so its assets stay as they are."
+              exit 1
+              ;;
+          esac

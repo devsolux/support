@@ -91,7 +91,7 @@ make verify
 
 `make hooks` installs the Git hooks in `.pre-commit-config.yaml` and needs pre-commit, gitleaks, and trivy (`brew install pre-commit gitleaks trivy`). Before a commit, the hooks scan staged changes for secrets, apply Prettier and the pinned rustfmt, and run ESLint and the source contracts. Before a push, they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree rather than the pushed commits, and Playwright needs port 1420 free.
 
-`make build` builds the production frontend and native executable without bundling or signing. `make package` creates platform bundles with locked resolution, without publishing. On macOS, expected outputs are `dist/`, `src-tauri/target/release/support`, and `src-tauri/target/release/bundle/` (application and DMG). Signing/notarization and installation testing remain separate gates. `make clean` removes only generated build/test directories, preserving locks, models, backups, and workspace data. Make serializes these tasks even with `-j`.
+`make build` builds the production frontend and native executable without bundling or signing. `make package` creates platform bundles with locked resolution, without publishing. On macOS, expected outputs are `dist/`, `src-tauri/target/release/support`, and `src-tauri/target/release/bundle/` (application and DMG). Local bundles are not signed; signing and notarization happen only in the release workflow, and installation testing remains a separate gate. `make clean` removes only generated build/test directories, preserving locks, models, backups, and workspace data. Make serializes these tasks even with `-j`.
 
 To select an isolated synthetic workspace for a debug smoke test, use the compile-time `isolated-workspace` feature:
 
@@ -112,7 +112,29 @@ make audit      # make security, then Trivy, pnpm audit, and cargo audit at ever
 
 `make audit-schedule` installs a launchd agent (`~/Library/LaunchAgents/com.support.desktop.audit.plist`) that runs `make audit` every Monday at 09:00 with the `PATH` of the shell that installed it, and appends the output to `~/Library/Logs/support-audit.log`. A missed run starts when the Mac wakes. `make audit-unschedule` removes it.
 
-Nothing runs on GitHub. The local gates above replace hosted CI, and `make check` rejects a workflow that runs on anything other than a `v*` tag push or a manual dispatch. Windows and Intel macOS builds have no local gate and need their own hardware.
+Only releases run on GitHub. The local gates above replace hosted CI, and `make check` rejects a workflow that runs on anything other than a `v*` tag push or a manual dispatch. Windows and Intel macOS builds have no local gate and need their own hardware.
+
+## Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The tag must match the `package.json` version and point to a commit on `main`. The workflow builds on `ubuntu-24.04`, `windows-2025`, `macos-26-intel`, and `macos-26` with the pinned Node, pnpm, and Rust versions and the reviewed locks, and without caches. It then drafts a GitHub release with the installers, any cosign bundles, and `SHA256SUMS`. A person reviews and publishes the draft, and the workflow refuses to change a published release. A manual dispatch from a `v*` tag repeats that release. From a branch it builds and signs without drafting, but only if the `release` environment admits that branch. Linux builds on Ubuntu 24.04 on purpose, so the packages also run on systems with an older glibc.
+
+Signing secrets belong in the `release` environment (**Settings → Environments**). Restrict that environment to `v*` tags so that no branch can read them. Each platform signs natively when its full set of secrets is present, falls back to cosign when none of it is, and fails on a partial set:
+
+| Platform | Secrets for native signing                                                                                                                                                                                                                                                    | Without them                         |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| macOS    | `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, and for notarization either `APPLE_ID`, `APPLE_PASSWORD` (app-specific), `APPLE_TEAM_ID` or `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_P8` (the text of the `.p8` file) | Ad-hoc signed, not notarized, cosign |
+| Windows  | `WINDOWS_CERTIFICATE` (base64 `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The variable `WINDOWS_TIMESTAMP_URL` overrides the DigiCert timestamp server                                                                                                                        | Not signed, cosign                   |
+| Linux    | None                                                                                                                                                                                                                                                                          | Always cosign                        |
+
+Cosign signs keylessly: a short-lived Sigstore certificate binds each file to this workflow and tag. The certificate, including the repository name, workflow path, and tag, is recorded in the public Rekor transparency log, even for a private repository. Verify a download with:
+
+```sh
+cosign verify-blob Support_1.0.0_amd64.deb --bundle Support_1.0.0_amd64.deb.sigstore.json \
+  --certificate-identity https://github.com/devsolux/support/.github/workflows/release.yml@refs/tags/v1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+A cosign signature shows where a file came from, but Gatekeeper and SmartScreen still warn about a bundle without platform signing. The Windows step imports a certificate exported with its private key. A certificate kept on a hardware token or in a cloud signing service needs a Tauri `signCommand` instead.
 
 ## Telephony implementation status
 
@@ -157,4 +179,4 @@ All configuration is entered through the desktop. Vite has `envDir: false` and a
 
 The package does not contain a completed automated inbound-call dialogue, a CRM adapter, embedding-based RAG, executable or fetched voice skills, model training, an updater service, or installer-signing credentials. No outgoing-call or autonomous business-transaction capability is exposed.
 
-Production release remains blocked by the complete voice/media workflow, real carrier interoperability, cross-platform native smoke tests, security/load qualification, and installer signing/notarization. This is an implementation in progress, not a certified telephony release.
+Production release remains blocked by the complete voice/media workflow, real carrier interoperability, cross-platform native smoke tests, security/load qualification, and signing and notarization credentials in the release environment. This is an implementation in progress, not a certified telephony release.

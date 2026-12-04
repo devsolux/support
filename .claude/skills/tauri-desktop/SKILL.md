@@ -102,7 +102,7 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 
 ## Release work
 
-Signing, notarization, and an updater are not set up, and `make package` publishes nothing. If asked to add them, treat this as design work first: signing comes before distribution, update manifests are signed, rollouts are staged, and rollback is tested before the first real release. A broken updater cannot repair itself.
+`make package` publishes nothing and signs nothing. `.github/workflows/release.yml` signs and notarizes when the platform secrets are present in the `release` environment, falls back to cosign keyless signing when they are not, and only drafts a release. An updater is not set up. If asked to add one, treat this as design work first: signing comes before distribution, update manifests are signed, rollouts are staged, and rollback is tested before the first real release. A broken updater cannot repair itself.
 
 Keep the footprint honest. Avoid idle timers and unbounded queues, and report binary or memory growth when a dependency adds it.
 
