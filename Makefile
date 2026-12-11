@@ -8,7 +8,7 @@ endif
 .NOTPARALLEL:
 
 .PHONY: help doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci \
-	security audit audit-schedule audit-unschedule hooks dependency-candidates clean
+	security audit audit-schedule audit-unschedule hooks dependency-candidates clean clean-all
 help:
 	@printf '%s\n' 'Support 1.0.0 desktop development' \
 	  '  make doctor        Diagnose tools and native prerequisites (read only)' \
@@ -33,10 +33,11 @@ help:
 	  '  make dependency-candidates  Re-resolve both locks into dependency-candidates/ for review' \
 	  '  make audit-schedule  Run make audit every Monday at 09:00 through launchd (macOS)' \
 	  '  make audit-unschedule  Remove that launchd job' \
-	  '  make clean         Remove generated build/test artifacts only'
+	  '  make clean         Remove generated build and test output; locks, models, and app data stay' \
+	  '  make clean-all     clean, plus node_modules and the make ci-linux Docker image and volumes'
 
 doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci security \
-	audit audit-schedule audit-unschedule hooks dependency-candidates clean:
+	audit audit-schedule audit-unschedule hooks dependency-candidates clean clean-all:
 	@node "scripts/tasks.mjs" "$@"
 
 # Empty means the host architecture, which Docker runs without emulation.

@@ -524,6 +524,34 @@ async function scheduleAudit(install) {
   console.log(`make audit runs every Monday at 09:00 and appends to ${log}.`);
 }
 
+// Fixed paths only. In particular, never follow CARGO_TARGET_DIR or delete locks, models, backups, or app data.
+function clean() {
+  for (const path of generated.filter((path) => path !== 'node_modules'))
+    rmSync(join(root, path), { recursive: true, force: true });
+}
+
+// clean, plus what make setup and make ci-linux installed for this checkout. The pnpm store, the Cargo registry,
+// rustup toolchains, and Playwright browsers are shared with other projects, and Git hooks and the launchd job
+// have their own targets, so they stay.
+async function cleanAll() {
+  clean();
+  rmSync(join(root, 'node_modules'), { recursive: true, force: true });
+  if (probe('docker', ['info']).status !== 0) {
+    console.log('Docker is not running, so any support-ci images and volumes stay.');
+    return;
+  }
+  const list = (...args) => probe('docker', args).stdout.split('\n').filter(Boolean);
+  // The name filter matches substrings, so only exact ci-linux names are removed.
+  const volumes = list('volume', 'ls', '--quiet', '--filter', 'name=support-ci-').filter((name) =>
+    /^support-ci-(?:cargo|pnpm|target)-[a-z0-9]+$/.test(name),
+  );
+  const images = list('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'support-ci-linux').filter((name) =>
+    /^support-ci-linux:[a-z0-9]+$/.test(name),
+  );
+  if (volumes.length) await run('docker', ['volume', 'rm', ...volumes]);
+  if (images.length) await run('docker', ['image', 'rm', ...images]);
+}
+
 const standalone = {
   doctor,
   security,
@@ -538,12 +566,8 @@ const standalone = {
 
 async function main(task, option) {
   if (Object.hasOwn(standalone, task)) return standalone[task](option);
-  if (task === 'clean') {
-    // Fixed paths only. In particular, never follow CARGO_TARGET_DIR or delete app data.
-    for (const path of ['dist', 'src-tauri/target', 'test-results', 'playwright-report', 'dependency-candidates'])
-      rmSync(join(root, path), { recursive: true, force: true });
-    return;
-  }
+  if (task === 'clean') return clean();
+  if (task === 'clean-all') return cleanAll();
   await prepare(!['dev-web', 'test-ui'].includes(task));
   if (task === 'setup') {
     await cargo('fetch', '--locked');

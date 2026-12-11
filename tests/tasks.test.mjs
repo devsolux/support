@@ -43,6 +43,7 @@ if(name==='rustup'){
 if(args[0]==='--version') { console.log(name==='pnpm'?JSON.parse(readFileSync('package.json','utf8')).packageManager.split('@')[1]:name+' '+(pinned?'1.100.1':process.env.FAKE_RUST_VERSION??'1.100.1')+' (test)');process.exit(0); }
 appendFileSync(process.env.FAKE_LOG, (pinned?'pinned ':'')+name+' '+args.join(' ')+'\\n');
 if(process.env.FAIL_STEP===name+' '+args.join(' '))process.exit(7);
+if(name==='docker'&&args[1]==='ls')console.log((args[0]==='volume'?process.env.FAKE_DOCKER_VOLUMES:process.env.FAKE_DOCKER_IMAGES)??'');
 if(name==='pnpm'&&args.includes('--lockfile-only'))writeFileSync('pnpm-lock.yaml','candidate\\n');
 if(name==='cargo'&&args[0]==='generate-lockfile')writeFileSync('src-tauri/Cargo.lock','candidate\\n');
 if(process.env.DRIFT_STEP===name+' '+args.join(' '))appendFileSync('pnpm-lock.yaml','\\n');
@@ -326,6 +327,31 @@ test('clean preserves locks and unrelated data', (t) => {
   assert.equal(f.run(['clean']).status, 0);
   assert.equal(readFileSync(join(f.dir, 'backup.support'), 'utf8'), 'preserve');
   assert.ok(readFileSync(join(f.dir, 'src-tauri/Cargo.lock'), 'utf8').length > 100);
+});
+test('clean keeps installs, and clean-all removes them with only the ci-linux Docker caches', (t) => {
+  const f = fixture(t);
+  for (const path of ['dist', 'src-tauri/gen', 'node_modules/.bin']) mkdirSync(join(f.dir, path), { recursive: true });
+  writeFileSync(join(f.dir, 'backup.support'), 'preserve');
+  assert.equal(f.run(['clean']).status, 0);
+  assert.ok(!existsSync(join(f.dir, 'dist')));
+  assert.ok(!existsSync(join(f.dir, 'src-tauri/gen')));
+  assert.ok(existsSync(join(f.dir, 'node_modules/.bin')));
+  const result = f.run(['clean-all'], {
+    FAKE_DOCKER_VOLUMES: 'support-ci-cargo-arm64\nsupport-ci-target-arm64\nother-support-ci-cargo-arm64',
+    FAKE_DOCKER_IMAGES: 'support-ci-linux:arm64\nsupport-ci-linux:<none>',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(join(f.dir, 'node_modules')));
+  assert.deepEqual(f.calls().slice(-2), [
+    'docker volume rm support-ci-cargo-arm64 support-ci-target-arm64',
+    'docker image rm support-ci-linux:arm64',
+  ]);
+  assert.equal(readFileSync(join(f.dir, 'backup.support'), 'utf8'), 'preserve');
+  assert.ok(readFileSync(join(f.dir, 'src-tauri/Cargo.lock'), 'utf8').length > 100);
+  const stopped = f.run(['clean-all'], { FAIL_STEP: 'docker info' });
+  assert.equal(stopped.status, 0, stopped.stderr);
+  assert.match(stopped.stdout, /Docker is not running/);
+  assert.equal(f.calls().at(-1), 'docker info');
 });
 test('pnpm lock parsing separates environment and project documents and rejects invalid YAML', () => {
   const environment = "lockfileVersion: '9.0'\nimporters: { .: { packageManagerDependencies: {} } }\n";

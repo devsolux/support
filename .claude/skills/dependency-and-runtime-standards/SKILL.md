@@ -49,8 +49,8 @@ A dependency upgrade is its own commit. Make gates never write locks, so this is
 1. **Purge.** Remove installs, build output, and both locks so nothing stale survives:
 
    ```sh
-   make clean
-   rm -rf node_modules src-tauri/gen pnpm-lock.yaml src-tauri/Cargo.lock
+   make clean-all
+   rm -f pnpm-lock.yaml src-tauri/Cargo.lock
    ```
 
 2. **Look up versions.** Ask the registries; never guess a version number. For crates, the sparse index (`https://index.crates.io/...`) lists every release with its `rust_version`, so pick the newest stable, non-yanked release that the pinned toolchain supports. For npm, read the `latest` dist-tag and the peer ranges of the tools that depend on it. `make dependency-candidates` shows what a fresh resolution would produce without touching the locks.
