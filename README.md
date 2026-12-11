@@ -300,4 +300,4 @@ A production release is still blocked by the complete voice and media workflow, 
 
 ## License
 
-Copyright © 2026 DevSolux. See [LICENSE](LICENSE) for the terms.
+Support is released under the [MIT License](LICENSE). Copyright © 2026 DevSolux.
