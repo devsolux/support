@@ -638,7 +638,7 @@ fn phone_assignments_and_import_duplicates_are_transactionally_rejected() {
         trunk_id: id,
         provider_id: String::new(),
         label: "Synthetic".into(),
-        timezone: "America/New_York".into(),
+        timezone: "Europe/Berlin".into(),
         speech_language: "en".into(),
         report_language: "de".into(),
         greeting: "Hello".into(),

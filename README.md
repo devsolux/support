@@ -1,124 +1,228 @@
 # Support
 
-**Version 1.0.0 · Private desktop workspace**
+**Private desktop workspace for dictation, notes, reference documents, and reviewed text handoffs.**
 
-Support brings local dictation, notes, reference documents, and reviewed text handoffs into one desktop application. It opens directly to your workspace. There is no Support account, login, registration, licensing service, application API server, or Node sidecar. Rust owns storage and workers; Vue provides the interface.
+Version 1.0.0 · macOS, Windows, and Linux · Tauri 2, Rust, and Vue 3
 
-## Desktop experience
+Support runs entirely on your computer. There is no Support account, sign-in, licensing service, application server, or Node sidecar. Rust owns storage and background work, and Vue renders the interface in the system WebView.
 
-The overview shows your actual notes, word counts, review workload, delivery queue, and speech setup. Dictation has a persistent capture bar, an editable transcript, autosave, optional AI tools, and a focus mode. The library includes locale-aware search, pins, archives, and text import/export. Use **Ctrl/Cmd + K** to navigate or find a note, **Ctrl/Cmd + N** for a new note, and **Ctrl/Cmd + Shift + Space** to toggle dictation when the global shortcut is available.
+> [!NOTE]
+> Dictation, notes, reference search, intakes, and SMTP handoffs are implemented and covered by automated tests. Telephony is limited to SIP signaling checks, and voice calls are blocked. Release builds are not yet signed with platform certificates, and cross-platform native smoke tests and security and load qualification are still outstanding. See [Limitations](#limitations).
 
-Light, dark, and system appearance are supported. All seven interface dictionaries are bundled locally: English, German, Turkish, Spanish, French, Ukrainian, and Russian. Interface language and speech language are independent. Icons are local SVG paths and the interface uses system fonts; no CDN is required.
+## Contents
 
-Opening Settings does not require a save before leaving. If you edit settings or a connection, navigation and Quit offer Cancel or Discard changes; cancel keeps the draft, and discard continues to the requested destination. Active save operations must finish first. Discarding a SIP draft cancels its check before leaving, and a failed cancellation keeps the draft available. Save acknowledges the saved values immediately, while subsequent edits show Unsaved changes again.
+- [Features](#features)
+- [Privacy and security](#privacy-and-security)
+- [Installation](#installation)
+- [First launch](#first-launch)
+- [Building from source](#building-from-source)
+- [Quality gates](#quality-gates)
+- [Releases](#releases)
+- [Telephony](#telephony)
+- [Limitations](#limitations)
+- [License](#license)
+
+## Features
+
+### Dictation
+
+- On-device speech recognition with a Whisper GGML `.bin` model that you import. Model weights are never bundled or downloaded automatically.
+- A persistent capture bar, an editable transcript, autosave, and a focus mode.
+- 44 speech-language identifiers and a separate multilingual mode. English-only models require English, and unsupported combinations fail explicitly. An identifier is not a claim of verified recognition quality for every model.
+- Audio stays in bounded memory buffers and is never written to a file. Text is committed progressively.
+
+### Notes and library
+
+- Locale-aware search, pins, archives, and UTF-8 `.txt` and `.md` import and export.
+- Notes work without a speech model.
+
+### Knowledge
+
+- Imports bounded UTF-8 plain text and Markdown as text, without executing document content.
+- Imports are private by default, content-hashed, and deduplicated by hash and language. Caller-safe scope requires explicit approval.
+- Search filters the selected scope first, then queries a transient, memory-only SQLite FTS5 index. This is lexical reference search, not embedding-based retrieval or automatic generation from documents.
+
+### Intakes and SMTP handoffs
+
+- Intakes are created by an operator from a saved note, with request categories, exact source quotations, factual summaries, and an evidence review. They are not automatically answered telephone calls.
+- **Handoffs → Connections** configures SMTP over TLS or mandatory STARTTLS, with its credential saved separately, and departments with priorities, category matches, To and CC recipients, and an optional review fallback. The connection test sends no email.
+- Before anything is queued, the approval dialog shows the exact departments, recipients, summaries, and source quotations.
+- Rust validates the approved report and configuration revisions, commits the outbox operations and the queued intake atomically, and sends from a native worker with one durable operation per recipient. A submission counts only after the SMTP transport reports success for the message, not merely recipient acceptance.
+- Network ambiguity becomes **Delivery unknown**, never an automatic retry. Known transient rejections have bounded backoff, and an explicit retry requires acknowledging possible duplication. Changing an account or removing an authorized destination holds the affected operations instead of rewriting them.
+- An intake is `open`, `in_progress`, or `resolved`. Unreviewed evidence or an unresolved failed or uncertain handoff keeps it open. Resolved means the intake was reviewed and its SMTP submission completed. It does not mean that a booking, payment, order, callback, or customer issue was completed, and SMTP submission is not proof of delivery or reading.
+
+### Optional AI
+
+- Cloud text processing is off by default. Configure OpenAI, Anthropic, or OpenRouter with your own credential and an exact model identifier. Requests use the Rust `ai` crate, pinned to 0.11.1.
+- Summarize, improve, and translate each require explicit approval of the current provider, model, and source-note revision. Results stay separate from the original text and need human review.
+- There is no automatic cloud fallback and no local text-generation model. Provider charges and retention policies are separate from Support.
+
+### Interface
+
+- Light, dark, and system appearance.
+- Seven bundled interface languages: English, German, Turkish, Spanish, French, Ukrainian, and Russian. Interface language and speech language are independent.
+- Local SVG icons and system fonts. Nothing loads from a CDN.
+- Leaving edited settings or a connection, or quitting, offers **Cancel** or **Discard changes**. Active saves finish first, and discarding a SIP draft cancels its check before leaving.
+
+| Shortcut                     | Action                                                         |
+| ---------------------------- | -------------------------------------------------------------- |
+| **Ctrl/Cmd + K**             | Navigate or find a note                                        |
+| **Ctrl/Cmd + N**             | Create a note                                                  |
+| **Ctrl/Cmd + Shift + Space** | Start or stop dictation, when the global shortcut is available |
+
+## Privacy and security
+
+- **Encryption.** Note bodies and titles, settings, intake text, knowledge text, and delivery payloads are encrypted with AES-GCM before they reach SQLite. Record identifiers, timestamps, revision metadata, and model metadata are not all encrypted. This is payload encryption, not SQLCipher or whole-file encryption.
+- **Credentials.** Provider, SMTP, and SIP credentials live only in the operating system credential store, never in browser storage, exports, or backups. Support opens the store only when it needs it: a new workspace starts without it, the data key is created on the first save, and later starts read only that key. A locked store fails closed, with no plaintext fallback.
+- **Backups.** Passphrase-protected `.support` backups use Argon2id and AES-GCM. Use at least twelve characters and keep the passphrase separately. Backups contain notes, reference text, intakes, routing configuration, and delivery records, but not credentials, model weights, application preferences, or telephony settings. Restore is additive: existing identities are kept, imported intakes need review, non-submitted deliveries are held, and imported connections and routes stay disabled. A new machine uses its own credential store. Plain `.txt` exports are unencrypted and need a separate approval.
+- **Deletion.** Deletion is always explicit. An intake with an outstanding handoff cannot be deleted until the handoff is submitted or cancelled. Deleting a note does not erase its intakes or earlier exports and backups. There are no automatic retention schedules.
+- **Configuration.** Every setting is entered in the desktop app. Vite has `envDir: false` and an empty `envPrefix`, so `.env` files and `VITE_`, `SIP_`, or `SUPPORT_` variables cannot supply application settings.
+- **Beyond the application.** Operating system paging, hibernation, crash dumps, and provider retention are outside what an application buffer can guarantee. Use full-disk encryption and standard workstation controls.
+
+Support enforces these safety limits. They are not performance qualification results.
+
+| Resource                         | Limit                        |
+| -------------------------------- | ---------------------------- |
+| Notes, intakes, delivery records | 1,000 each                   |
+| Knowledge documents              | 100                          |
+| Text import                      | 200,000 UTF-8 bytes per file |
+| AI input                         | 48,000 bytes                 |
+| Review history                   | 200 entries per intake       |
+| Dictation session                | 10 minutes                   |
+
+## Installation
+
+Each release attaches its installers, a `SHA256SUMS` file, and Sigstore bundles to its [GitHub release](https://github.com/devsolux/support/releases).
+
+| Platform                                   | Installers                  | Requirements                                                                                      |
+| ------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| macOS 13 or later, Apple silicon and Intel | `.dmg`                      | An unlocked login keychain                                                                        |
+| Windows 10 or 11, x64                      | `.msi`, setup `.exe`        | WebView2, which the installer adds if it is missing                                               |
+| Linux x86_64                               | `.deb`, `.rpm`, `.AppImage` | glibc 2.39 or newer (Ubuntu 24.04 or later), and an unlocked Secret Service such as GNOME Keyring |
+
+Until platform signing is configured for a release:
+
+- macOS builds are ad-hoc signed and not notarized. After copying Support to Applications, clear the quarantine flag with `xattr -d com.apple.quarantine /Applications/Support.app`.
+- Windows SmartScreen warns about the unsigned installer.
+- Check every download against `SHA256SUMS` and its cosign bundle, as described in [Verifying a download](#verifying-a-download).
 
 ## First launch
 
-Open **Settings** and import a trusted Whisper GGML `.bin` speech model. Choose the model, microphone, and speech language, then save. Model weights are not included or downloaded automatically. English-only models require English; unsupported language combinations fail explicitly. The language selector preserves 44 language identifiers and a separate multilingual mode, but an identifier is not a claim of verified recognition quality for every model.
+1. Open **Settings** and import a trusted Whisper GGML `.bin` speech model.
+2. Choose the model, microphone, and speech language, then save.
+3. Start dictation from the capture bar or with **Ctrl/Cmd + Shift + Space**.
 
-You can write or import UTF-8 `.txt` and `.md` notes without a speech model. Dictation processes audio in bounded memory buffers and progressively commits text. Audio is not written to a recording file. Closing to the tray keeps native work running; explicitly quitting requires active operations to finish or be cancelled.
+Closing the window keeps Support in the tray with its native work running. Quitting waits for active operations to finish or be cancelled.
 
-## Optional AI
+## Building from source
 
-Cloud text processing is disabled by default. Configure OpenAI, Anthropic, or OpenRouter in Settings with your own provider credential and an exact model identifier. Requests use the Rust `ai` crate, pinned to `0.11.1`. Summarize, improve, and translate each require explicit approval of the current provider, model, and source-note revision. AI results remain separate from original text and need human review. There is no automatic cloud fallback and no local text-generation model in this package.
+### Requirements
 
-Credentials use the operating system credential store. They are not stored in browser persistence, note exports, or portable backups. Support opens that store only when it needs it: a new workspace starts without it, the encryption key is created on your first save, and later starts read only that key to decrypt what you saved. If the store is locked, a save reports the error and your saved data stays closed; Support never falls back to unencrypted storage. Provider charges and remote retention policies remain separate from local Support behavior.
+| Tool     | Version                                                     | Install                                                                                     |
+| -------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Node     | 24 or newer; `.node-version` and `.nvmrc` pin 24.24.0       | [nodejs.org](https://nodejs.org/en/download)                                                |
+| pnpm     | 12.29.0, from `packageManager`                              | `npm install --global pnpm@12.29.0` (Corepack is optional)                                  |
+| Rust     | 1.100.1 with rustfmt and Clippy, from `rust-toolchain.toml` | `rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy` |
+| GNU Make | Any recent version                                          | Included with the platform tools below                                                      |
 
-## Reviewed intakes and SMTP handoffs
+Node is a development tool only; Support ships no Node runtime. Put the selected Node first on `PATH`. Make commands use the pinned rustup toolchain even when another Cargo, such as Homebrew's, comes first, while direct `cargo` commands follow `PATH`. `make doctor` reports the active versions.
 
-Create an intake from a saved note, choose one or more request categories, supply exact source quotations and factual summaries, and complete the evidence review. These are **operator-created text intakes**, not automatically answered telephone calls. Category and summary fields are entered and reviewed by the operator.
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform:
 
-In **Handoffs → Connections**, configure TLS or mandatory STARTTLS SMTP, save its credential separately, and configure departments with priorities, category matches, multiple To/CC recipients, and an optional review fallback. The connection test sends no email. The handoff approval dialog displays the exact departments, recipients, summaries, and source quotations before enqueueing.
+- **macOS 13 or later.** Xcode command-line tools (`xcode-select --install`), CMake (`brew install cmake`), and Clang with libclang from Xcode. Work from a logged-in desktop session with the login keychain unlocked.
+- **Ubuntu 24.04 or Debian.** `build-essential`, `cmake`, `clang`, `libclang-dev`, `pkg-config`, `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev`, `libasound2-dev`, `libdbus-1-dev`, `libssl-dev`, and `patchelf`. Running the app needs X11 or Wayland and an unlocked Secret Service on the session D-Bus.
+- **Windows.** Visual Studio Build Tools with Desktop development with C++, a Windows SDK, Rust's MSVC toolchain, CMake, LLVM with libclang, WebView2, Git for Windows, and GNU Make on `PATH`. Set `LIBCLANG_PATH` to the LLVM `bin` directory that contains `libclang.dll`. Open an **x64 Native Tools Command Prompt**, start Git Bash from it so that it inherits the MSVC environment, and run Make there with Git's `sh.exe`. WSL produces Linux binaries and does not cover Windows. This setup still needs qualification on a Windows workstation.
 
-Rust validates the approved report and configuration revisions. It commits outbox operations and the queued intake atomically, then sends from a native worker. Each recipient has its own durable operation and envelope. Submission succeeds only after the SMTP transport reports success for the message, not merely recipient acceptance. Network ambiguity becomes **Delivery unknown** rather than an automatic retry. Known transient SMTP rejection has bounded backoff; failed, held, or uncertain work stays visible. Explicit retries require acknowledgement of possible duplication. Changing an account or removing an authorized destination holds affected pending operations instead of silently rewriting them.
-
-The three public intake states are `open`, `in_progress`, and `resolved`. Unreviewed evidence or an unresolved failed/uncertain handoff keeps an intake open. Resolved means reviewed intake and required SMTP submission completed; it does not mean a booking, payment, order, callback, or customer business issue was completed. SMTP submission is not proof of inbox delivery or reading.
-
-## Knowledge and privacy
-
-Knowledge import accepts bounded UTF-8 plain text and Markdown as text, without executing document content. Imports are private by default, content-hashed, and deduplicated by hash and language. Caller-safe scope requires explicit approval. Search filters the selected scope before indexing and uses a transient, memory-only SQLite FTS5 index. This is lexical reference search, not embedding-based RAG or automatic generation from documents.
-
-Sensitive note bodies, titles, settings, intake text, knowledge text, and delivery payloads are AES-GCM-encrypted before SQLite writes. Record identifiers, timestamps, revision metadata, and model metadata are not all encrypted. This is payload encryption, not SQLCipher or whole-file encryption. A locked credential store fails closed; there is no plaintext fallback. Operating-system paging, hibernation, crash dumps, and external provider retention are outside an application-buffer guarantee. Use appropriate OS disk encryption and workstation controls.
-
-Settings includes passphrase-protected `.support` backup export/restore with Argon2id and AES-GCM. Use at least twelve characters and keep the passphrase separately. Backups include notes, reference text, intakes, routing configuration, and delivery records, but not credentials, model weights, or application preferences. Restore is additive: existing identities are preserved, imported intakes require review, and non-submitted imported deliveries are held. Imported connections/routes are not automatically enabled. A new machine uses its own OS credential store. Plain `.txt` exports are deliberately unencrypted and require a separate warning/approval.
-
-Deletion is explicit. An intake with an outstanding handoff cannot be deleted until the handoff is submitted or explicitly cancelled. Deleting a source note does not erase its snapshotted intake or previous exports/backups. Automated retention schedules are not implemented.
-
-Current bounded capacities are 1,000 notes, 1,000 intakes, 1,000 delivery records, and 100 knowledge documents. Text imports are limited to 200,000 UTF-8 bytes each; AI input is limited to 48,000 bytes. Review history is bounded to 200 entries per intake. Dictation sessions are bounded to ten minutes. These are safety limits, not performance qualification results.
-
-## Development
-
-Use Node **24 or newer**, pnpm **12.29.0**, and Rust **1.100.1**. The Node version files pin **24.24.0**; `package.json` and the install check accept any Node 24 or newer. `make doctor` checks the supported Node range and exact pnpm/Rust versions. Node is a development tool, not a shipped sidecar. Install Node from [nodejs.org](https://nodejs.org/en/download), then install pnpm explicitly (Corepack is optional):
-
-```sh
-npm install --global pnpm@12.29.0
-rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-```
-
-Put the selected Node executable first on `PATH`. Make commands use the pinned rustup toolchain even when a separately installed Homebrew Cargo comes first, and `make doctor` reports the active versions. Direct `cargo` commands still follow `PATH`. The application keeps its 1.0.0 version and `com.support.desktop` data identity.
-
-Install the [Tauri native prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform:
-
-- **macOS 13+**: Xcode command-line tools (`xcode-select --install`), CMake (`brew install cmake`), Clang/libclang from Xcode, and GNU Make (the system `make` works). Start from a logged-in desktop with the login keychain unlocked.
-- **Ubuntu 24.04 / Debian**: GNU Make, build-essential, cmake, clang, libclang-dev, pkg-config, libwebkit2gtk-4.1-dev, libgtk-3-dev, librsvg2-dev, libayatana-appindicator3-dev, libasound2-dev, libdbus-1-dev, libssl-dev, and patchelf. Desktop execution needs X11/Wayland plus an unlocked Secret Service such as GNOME Keyring on the session D-Bus. A missing keychain blocks encrypted storage; there is no plaintext fallback.
-- **Native Windows**: Visual Studio Build Tools with Desktop development with C++, a Windows SDK, Rust's MSVC toolchain, CMake, LLVM with libclang, WebView2, Git for Windows, and GNU Make on `PATH`. Set `LIBCLANG_PATH` to the LLVM `bin` directory containing `libclang.dll`. Start an **x64 Native Tools Command Prompt**, then launch Git Bash from that prompt so it inherits MSVC's environment. Run Make there with Git's `sh.exe`. WSL produces Linux binaries and does not qualify the Windows workflow. This shell/MSVC combination still needs qualification on a Windows workstation.
-
-After prerequisites, the shortest startup is:
+### Quick start
 
 ```sh
 make doctor
 make dev
 ```
 
-`make dev` installs JavaScript dependencies with the frozen pnpm lock when needed, then runs `pnpm desktop:dev` → `tauri dev -- --locked`. Tauri starts `pnpm dev` itself at `http://localhost:1420`; the actual Rust application and native WebView open in the same session. Vue updates hot reload and Rust changes rebuild/restart. Ctrl+C stops the runner and its child processes. Port 1420 must be free; Support never kills its owner or changes ports automatically. Repeat launches reuse unchanged prepared dependencies without a registry install.
+`make dev` installs JavaScript dependencies from the frozen pnpm lock when needed and runs `tauri dev -- --locked`. Tauri starts the Vite server at `http://localhost:1420` and opens the native application. Vue changes reload in place, and Rust changes rebuild and restart the app. **Ctrl+C** stops the runner and its child processes. Port 1420 must be free: Support never stops another process or changes ports on its own.
 
-`make setup` performs a frozen JavaScript install and a locked Cargo fetch. Both real resolver lockfiles are included; normal commands never generate or update them. `make dependency-candidates` re-resolves both in a scratch copy and writes the results to the ignored `dependency-candidates/` folder for review, leaving the reviewed locks untouched. Upgrades follow `.claude/skills/dependency-and-runtime-standards/SKILL.md`: caret ranges in `package.json`, major or minor requirements in `Cargo.toml`, and the existing `=` and `~` constraints kept. Commit the reviewed source and locks together when placing this distribution under version control. pnpm settings live in `pnpm-workspace.yaml`, including strict engine checks and a dependency check before every script. No dependency needs a build script. The pnpm 12 lockfile includes both the package-manager environment and project dependencies. See the [pnpm configuration](https://pnpm.io/package_json) and [lockfile format](https://pnpm.io/lockfile) documentation. Current native frontend binaries arrive as platform-specific optional packages.
+`make dev-web` (or `pnpm dev`) previews the frontend alone and explains that native features need the desktop app. It has no mock backend and no browser persistence. `pnpm dev` stays frontend-only because Tauri calls it as its development hook.
 
-`make dev-web` (or `pnpm dev`) is a frontend-only preview and explicitly explains that native features require the desktop application. It has no fake backend or browser persistence. `pnpm dev` must remain frontend-only because Tauri calls it as its development hook.
-
-For deterministic validation, install the browser test runner once:
-
-```sh
-pnpm exec playwright install chromium
-# On Linux, install its system prerequisites too:
-# pnpm exec playwright install --with-deps chromium
-make verify
-```
-
-`make help` lists every target without requiring Node or installed dependencies. `make check` runs source contracts, real lock-manifest validation, Vue type-checking, and locked native compilation. `make lint` runs ESLint and Clippy with warnings as errors. `make format` / `make format-check` apply/check Prettier and rustfmt. `make test` runs domain/Make orchestration tests and native tests; `make test-ui` runs component tests plus Chromium interactions. `make verify` runs these gates in order and then the production build; missing browsers or failing gates are errors. Component/browser tests use explicit synthetic IPC adapters confined to tests. Native SMTP tests use a loopback-only synthetic peer and never contact a real mail server.
-
-`make ci` runs `make verify` and then fails if any gate rewrote a manifest or lock. `make ci-linux` runs the same gate in an Ubuntu 24.04 container through Docker with the pinned Node, pnpm, Rust, and Playwright versions. It copies the source tree into the container and keeps the Cargo, pnpm, and build caches in named Docker volumes (`support-ci-*`). On Apple Silicon it runs natively as `linux/arm64`; `make ci-linux LINUX_PLATFORM=linux/amd64` emulates x86_64 and is much slower. Windows and Intel macOS still need a native workstation.
-
-`make hooks` installs the Git hooks in `.pre-commit-config.yaml` and needs pre-commit, gitleaks, and trivy (`brew install pre-commit gitleaks trivy`). Before a commit, the hooks scan staged changes for secrets, apply Prettier and the pinned rustfmt, and run ESLint and the source contracts. Before a push, they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree rather than the pushed commits, and Playwright needs port 1420 free.
-
-`make build` builds the production frontend and native executable without bundling or signing. `make package` creates platform bundles with locked resolution, without publishing. On macOS, expected outputs are `dist/`, `src-tauri/target/release/support`, and `src-tauri/target/release/bundle/` (application and DMG). Local bundles are not signed; signing and notarization happen only in the release workflow, and installation testing remains a separate gate. `make clean` removes only generated build/test directories, preserving locks, models, backups, and workspace data. Make serializes these tasks even with `-j`.
-
-To select an isolated synthetic workspace for a debug smoke test, use the compile-time `isolated-workspace` feature:
+For a smoke test against an isolated synthetic workspace, build with the `isolated-workspace` feature:
 
 ```sh
 pnpm tauri dev --features isolated-workspace -- --locked
 ```
 
-This uses the OS temporary directory's `support-isolated-workspace` subdirectory and a separate OS keychain service. It is ignored in release builds. There is no runtime environment override. Use the same feature across restarts; never use production carrier credentials or business recipient addresses in smoke tests.
+It uses the `support-isolated-workspace` folder in the system temporary directory and a separate keychain service, and it is ignored in release builds. Keep the feature across restarts, and never use production carrier credentials or business recipient addresses in smoke tests.
 
-Security scans are separate from the deterministic gates, because their results depend on advisory databases that change daily:
+### Make targets
+
+`make help` lists every target without needing Node or installed dependencies. Make runs these tasks one at a time, even with `-j`.
+
+| Target                              | Purpose                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `make doctor`                       | Diagnose tools and native prerequisites (read only)                                              |
+| `make setup`                        | Frozen JavaScript install and locked Cargo fetch                                                 |
+| `make dev` / `make dev-web`         | Desktop app with hot reload / frontend preview only                                              |
+| `make check`                        | Source contracts, lock and manifest validation, Vue types, and locked native compilation         |
+| `make lint`                         | ESLint and Clippy, with warnings as errors                                                       |
+| `make format` / `make format-check` | Apply or check Prettier and rustfmt                                                              |
+| `make test`                         | Domain and task-runner tests, and native tests other than telephony                              |
+| `make test-sip`                     | Native telephony tests against local synthetic SIP peers                                         |
+| `make test-ui`                      | Vitest component tests and Playwright Chromium interactions                                      |
+| `make build`                        | Production frontend and native executable, without bundling or signing                           |
+| `make package`                      | Platform bundles with locked resolution, never published                                         |
+| `make verify` / `make ci`           | Every gate in order, ending with the build; `ci` also fails if a gate rewrote a manifest or lock |
+| `make ci-linux`                     | `make ci` in an Ubuntu 24.04 container                                                           |
+| `make hooks`                        | Install the pre-commit and pre-push Git hooks                                                    |
+| `make security` / `make audit`      | Secret and advisory scans; see [Security scans](#security-scans)                                 |
+| `make dependency-candidates`        | Re-resolve both locks in a scratch copy for review                                               |
+| `make clean`                        | Remove generated build and test output; locks, models, backups, and app data stay                |
+| `make clean-all`                    | `make clean`, plus `node_modules` and the `make ci-linux` Docker image and volumes               |
+
+On macOS, `make build` writes `dist/` and `src-tauri/target/release/support`, and `make package` adds the application and DMG under `src-tauri/target/release/bundle/`. Local bundles are unsigned; signing and notarization happen only in the release workflow.
+
+`make clean-all` leaves shared caches in place: the pnpm store, the Cargo registry, rustup toolchains, and Playwright browsers. It also keeps the Git hooks and the weekly audit job, which `make audit-unschedule` removes.
+
+### Dependencies
+
+`pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files, and normal commands never regenerate them. `make dependency-candidates` re-resolves both in a scratch copy and writes the results to the ignored `dependency-candidates/` folder, leaving the reviewed locks untouched. Upgrades follow [`.claude/skills/dependency-and-runtime-standards/SKILL.md`](.claude/skills/dependency-and-runtime-standards/SKILL.md): caret ranges in `package.json`, major or minor requirements in `Cargo.toml`, and the existing `=` and `~` constraints kept.
+
+pnpm settings live in `pnpm-workspace.yaml`, including strict engine checks and a dependency check before every script. No dependency needs a build script. The pnpm 12 lockfile records both the package-manager environment and the project dependencies, and native frontend binaries arrive as platform-specific optional packages. See the pnpm [configuration](https://pnpm.io/package_json) and [lockfile format](https://pnpm.io/lockfile) documentation.
+
+Contributor and coding-agent rules live in [AGENTS.md](AGENTS.md).
+
+## Quality gates
+
+Every check runs locally; GitHub runs only releases. Install the browser for Playwright once, then run the full gate:
 
 ```sh
-make security   # gitleaks over every commit, Trivy for fixable HIGH/CRITICAL advisories, workflow lint
+pnpm exec playwright install chromium   # on Linux: pnpm exec playwright install --with-deps chromium
+make verify
+```
+
+- `make verify` runs formatting, checks, lint, all tests, and the production build in order. A missing browser or a failing gate is an error.
+- `make ci` runs `make verify`, then fails if any gate rewrote a manifest or lock.
+- `make ci-linux` runs `make ci` in an Ubuntu 24.04 Docker container with the pinned Node, pnpm, Rust, and Playwright versions. It works on a copy of the source tree and keeps the Cargo, pnpm, and build caches in `support-ci-*` volumes. On Apple silicon it runs natively as `linux/arm64`; `make ci-linux LINUX_PLATFORM=linux/amd64` emulates x86_64 and is much slower.
+- `make hooks` installs the Git hooks from `.pre-commit-config.yaml` and needs pre-commit, gitleaks, and trivy (`brew install pre-commit gitleaks trivy`). Before a commit they scan staged changes for secrets, apply Prettier and rustfmt, and run ESLint and the source contracts. Before a push they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree, and Playwright needs port 1420 free.
+
+Component and browser tests use synthetic IPC adapters that exist only in `tests/`. SMTP tests use a loopback-only synthetic peer, and SIP tests use local synthetic peers with isolated in-memory storage, so no test contacts a real mail server or carrier. Windows and Intel Macs have no local gate and need their own hardware.
+
+### Security scans
+
+Scan results depend on advisory databases that change daily, so they run separately from the deterministic gates:
+
+```sh
+make security   # gitleaks over every commit, Trivy for fixable HIGH and CRITICAL advisories, workflow lint
 make audit      # make security, then Trivy, pnpm audit, and cargo audit at every severity
 ```
 
-`make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings, and fails when pnpm audit or cargo audit reports a vulnerability. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing.
+`make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing.
 
-`make audit-schedule` installs a launchd agent (`~/Library/LaunchAgents/com.support.desktop.audit.plist`) that runs `make audit` every Monday at 09:00 with the `PATH` of the shell that installed it, and appends the output to `~/Library/Logs/support-audit.log`. A missed run starts when the Mac wakes. `make audit-unschedule` removes it.
-
-Only releases run on GitHub. The local gates above replace hosted CI, and `make check` rejects a workflow that runs on anything other than a `v*` tag push or a manual dispatch. Windows and Intel macOS builds have no local gate and need their own hardware.
+`make audit-schedule` installs a launchd agent (`~/Library/LaunchAgents/com.support.desktop.audit.plist`) that runs `make audit` every Monday at 09:00 with the `PATH` of the installing shell and appends the output to `~/Library/Logs/support-audit.log`. A missed run starts when the Mac wakes. `make audit-unschedule` removes it.
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. The tag must match the `package.json` version and point to a commit on `main`. The workflow builds on `ubuntu-24.04`, `windows-2025`, `macos-26-intel`, and `macos-26` with the pinned Node, pnpm, and Rust versions and the reviewed locks, and without caches. It then drafts a GitHub release with the installers, any cosign bundles, and `SHA256SUMS`. A person reviews and publishes the draft, and the workflow refuses to change a published release. A manual dispatch from a `v*` tag repeats that release. From a branch it builds and signs without drafting, but only if the `release` environment admits that branch. Linux builds on Ubuntu 24.04 on purpose, so the packages also run on systems with an older glibc.
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). The tag must match the `package.json` version and point to a commit on `main`. The workflow builds on `ubuntu-24.04`, `windows-2025`, `macos-26-intel`, and `macos-26` with the pinned Node, pnpm, and Rust versions and the reviewed locks, without caches. It then drafts a GitHub release with the installers, any cosign bundles, and `SHA256SUMS`. A person reviews and publishes the draft, and the workflow never changes a published release. A manual dispatch from a `v*` tag repeats that release; from a branch it builds and signs without drafting, if the `release` environment admits that branch. Linux builds on Ubuntu 24.04 on purpose, which keeps the glibc requirement low.
 
-Signing secrets belong in the `release` environment (**Settings → Environments**). Restrict that environment to `v*` tags so that no branch can read them. Each platform signs natively when its full set of secrets is present, falls back to cosign when none of it is, and fails on a partial set:
+Signing secrets belong in the `release` environment (**Settings → Environments**), restricted to `v*` tags so that no branch can read them. Each platform signs natively when its complete set of secrets is present, falls back to cosign when none of it is, and fails on a partial set:
 
 | Platform | Secrets for native signing                                                                                                                                                                                                                                                    | Without them                         |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
@@ -126,31 +230,46 @@ Signing secrets belong in the `release` environment (**Settings → Environments
 | Windows  | `WINDOWS_CERTIFICATE` (base64 `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The variable `WINDOWS_TIMESTAMP_URL` overrides the DigiCert timestamp server                                                                                                                        | Not signed, cosign                   |
 | Linux    | None                                                                                                                                                                                                                                                                          | Always cosign                        |
 
-Cosign signs keylessly: a short-lived Sigstore certificate binds each file to this workflow and tag. The certificate, including the repository name, workflow path, and tag, is recorded in the public Rekor transparency log, even for a private repository. Verify a download with:
+The Windows step imports a certificate exported with its private key. A certificate held on a hardware token or in a cloud signing service needs a Tauri `signCommand` instead.
+
+### Verifying a download
+
+Cosign signs keylessly: a short-lived Sigstore certificate binds each file to this workflow and tag, and the certificate, including the repository, workflow path, and tag, is recorded in Sigstore's public Rekor transparency log.
 
 ```sh
+sha256sum --check --ignore-missing SHA256SUMS
 cosign verify-blob Support_1.0.0_amd64.deb --bundle Support_1.0.0_amd64.deb.sigstore.json \
   --certificate-identity https://github.com/devsolux/support/.github/workflows/release.yml@refs/tags/v1.0.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-A cosign signature shows where a file came from, but Gatekeeper and SmartScreen still warn about a bundle without platform signing. The Windows step imports a certificate exported with its private key. A certificate kept on a hardware token or in a cloud signing service needs a Tauri `signCommand` instead.
+A cosign signature proves where a file came from, but Gatekeeper and SmartScreen still warn about a bundle without platform signing.
 
-## Telephony implementation status
+## Telephony
 
-Settings now contains **Telephony → SIP trunks / Phone numbers / Diagnostics**. Rust owns candidates, connection checks, receipts, the encrypted settings record, keychain secret references, and the process-level signaling supervisor. Registration tests require explicit approval because they can change carrier delivery. Do not test a production account without planning that change. Disable a saved connection before checking account or listen-address edits; continuous in-place handover for edits is not yet implemented.
+**Settings → Telephony** has three sections: **SIP trunks**, **Phone numbers**, and **Diagnostics**. Rust owns the candidates, connection checks, receipts, the encrypted settings record, credential-store references, and the process-level signaling supervisor.
 
-A candidate must pass native structural validation and a real signaling check before Save becomes available. REGISTER uses the published `rsipstack 0.8.13` implementation, checks the exact Contact and positive expiration, and retains the checked transport on successful save. Newly entered credentials remain in native memory during checks. A keychain/SQLite journal supports recovery of staged secrets; failed checks cannot persist a trunk. Receipts expire after 90 seconds and are invalidated by telephony revisions or cancellation. Save retry idempotency is bounded to the retained native receipt; restart invalidates receipts.
+> [!IMPORTANT]
+> Voice calls are blocked. There is no qualified RTP, RTCP, or SRTP pipeline, no telephone return audio or text-to-speech, no call transcription or intake integration, and no operational number activation. A successful check reads **Connection checked**, never Ready for calls.
 
-**`rsipstack 0.8` has no runtime backend without default features.** The manifest disables default features and enables `platform-tokio` (the UDP/TCP/TLS transports), `rustls`, and `srv_lookup`; WebSocket support is not compiled in. Normal native build/dev/package commands need no extra feature flags. Support accepts only UDP/TCP/TLS configuration and creates no WebSocket listener; a native regression test checks that WebSocket configuration is rejected. Startup installs `aws-lc-rs` as the process-wide rustls provider so connections that rsipstack redials itself can build a TLS client configuration, even if a dependency later enables a second provider. It offers hybrid post-quantum key exchange (`X25519MLKEM768`) first. SMTP uses the same provider through lettre's `rustls` and `aws-lc-rs` features, with the `webpki-roots` trust store.
+### Connections
 
-Profiles identify Easybell SIP Trunk, sipgate trunking, Placetel SIP-Trunking, NFON Nconnect Voice, and Twilio Elastic SIP Trunking Origination. Officially reviewed signaling transports are enabled for the first three and Twilio; NFON remains unavailable pending exact product/network documentation. No profile is carrier-certified. Operator-provided registrar, port, advertised address and explicit trusted IPs are required. TLS registration uses configured CA certificates and validates the configured hostname. Direct-inbound diagnostics arm an isolated 90-second listener and require an INVITE to the designated E.164 number from a trusted source. They reject the call and do not save caller content. No automatic router, firewall or provisioning changes occur.
+- A candidate must pass native structural validation and a real signaling check before **Save** is available. REGISTER uses the published `rsipstack` 0.8.13 implementation, checks the exact Contact and a positive expiry, and keeps the checked transport on a successful save.
+- Registration tests require explicit approval because they can change where a carrier delivers calls. Plan that change before testing a production account. Disable a saved connection before checking edits to its account or listen address; in-place handover is not implemented.
+- New credentials stay in native memory during checks. A keychain and SQLite journal recovers staged secrets, and a failed check cannot save a trunk. Receipts expire after 90 seconds and are invalidated by telephony revisions, cancellation, or a restart.
+- Profiles identify Easybell SIP Trunk, sipgate trunking, Placetel SIP-Trunking, NFON Nconnect Voice, and Twilio Elastic SIP Trunking Origination. Reviewed signaling transports are enabled for Easybell, sipgate, Placetel, and Twilio; NFON stays unavailable until exact product and network documentation exists. No profile is carrier-certified. The operator supplies the registrar, port, advertised address, and trusted IPs. TLS registration uses the configured CA certificates and validates the configured host name.
+- Direct-inbound diagnostics arm an isolated 90-second listener and accept only an INVITE to the designated E.164 number from a trusted source. They reject the call and save no caller content. Support never changes routers, firewalls, or carrier provisioning.
+- `rsipstack` 0.8 has no runtime backend without its default features. The manifest disables them and enables `platform-tokio` for the UDP, TCP, and TLS transports, `rustls`, and `srv_lookup`; WebSocket support is not compiled in, and a regression test rejects WebSocket configuration. Startup installs `aws-lc-rs` as the process-wide rustls provider, so the TLS connections that rsipstack redials can build a client configuration even if a dependency later enables a second provider. It offers hybrid post-quantum key exchange (`X25519MLKEM768`) first. SMTP uses the same provider through lettre's `rustls` and `aws-lc-rs` features, with the `webpki-roots` trust store.
 
-**Voice calls remain blocked.** There is no qualified RTP/RTCP/SRTP pipeline, local telephone return-audio/TTS, call STT/intake integration, or operational number activation yet. A signaling result is labelled Connection checked, never Ready for calls. Live carrier tests, seamless reconfiguration, full network-change supervision, trusted business called-number extraction, number ranges, and the complete inbound media workflow remain outstanding. The SIP library uses internal unbounded queues; hostile-load qualification and bounded transport ingress remain additional release gates.
+Still outstanding: live carrier tests, seamless reconfiguration, full network-change supervision, trusted extraction of the called business number, number ranges, and the complete inbound media workflow. The SIP library uses unbounded internal queues, so hostile-load qualification and bounded transport ingress remain release gates.
 
-Numbers use `phonenumber 0.3.10+9.0.33` (Apache-2.0, bundled libphonenumber metadata 9.0.33), with whole-input checks and explicit country codes for national input. Canonical E.164 strings and separate extensions preserve significant zeros. Metadata validity is not ownership or routing evidence. Numbers can be saved disabled only against a previously checked saved connection. Canonical-number uniqueness spans all trunks, including disabled assignments; no implicit failover is modeled. Routing-affecting edits clear route evidence. Telephony settings and credentials are not included in the existing portable backup format.
+### Phone numbers
 
-Number imports accept a JSON array of at most 100 rows / 256,000 UTF-8 bytes, with preview, all-or-nothing validation and bounded request-id retries. Each row uses this schema (create a distinct UUID per row):
+Numbers use `phonenumber` 0.3.10+9.0.33 (Apache-2.0, with libphonenumber metadata 9.0.33). Input is checked as a whole, and national input needs an explicit country. Canonical E.164 strings and separate extensions preserve significant zeros. Metadata validity is not evidence of ownership or routing.
+
+Numbers are saved disabled, and only against a previously checked connection. Canonical numbers are unique across all trunks, including disabled assignments, and no implicit failover is modelled. Edits that affect routing clear the route evidence. Telephony settings and credentials are not part of the portable backup format.
+
+Imports accept a JSON array of at most 100 rows and 256,000 UTF-8 bytes, with a preview, all-or-nothing validation, and bounded request-id retries. Give every row its own UUID:
 
 ```json
 [
@@ -162,7 +281,7 @@ Number imports accept a JSON array of at most 100 rows / 256,000 UTF-8 bytes, wi
     "trunk_id": "UUID of a saved checked connection",
     "provider_id": "",
     "label": "Synthetic example",
-    "timezone": "America/New_York",
+    "timezone": "Europe/Berlin",
     "speech_language": "en",
     "report_language": "de",
     "greeting": "Hello. Please describe your request.",
@@ -171,12 +290,14 @@ Number imports accept a JSON array of at most 100 rows / 256,000 UTF-8 bytes, wi
 ]
 ```
 
-All configuration is entered through the desktop. Vite has `envDir: false` and an empty `envPrefix`; `.env` and process-supplied `VITE_`, `SIP_`, and `SUPPORT_` values cannot supply application settings. Node/Rust pins, OS paths and build-tool variables remain development concerns.
+`make test-sip` runs the native telephony tests. `make test` excludes them, and `make verify` runs both without counting a test twice. They need loopback networking, not carrier credentials.
 
-`make test-sip` runs the native telephony tests; `make test` excludes that group, and `make verify` runs both without counting the same tests twice. The tests use local synthetic SIP peers and isolated encrypted in-memory storage; they require loopback networking, not carrier credentials. Frontend component tests use test-only IPC adapters.
+## Limitations
 
-## Product boundary
+Support 1.0.0 does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, model training, an updater, or installer-signing credentials. It offers no outgoing calls and takes no autonomous business actions.
 
-The package does not contain a completed automated inbound-call dialogue, a CRM adapter, embedding-based RAG, executable or fetched voice skills, model training, an updater service, or installer-signing credentials. No outgoing-call or autonomous business-transaction capability is exposed.
+A production release is still blocked by the complete voice and media workflow, real carrier interoperability, cross-platform native smoke tests, security and load qualification, and signing and notarization credentials in the release environment. Treat this version as an implementation in progress, not a certified telephony product.
 
-Production release remains blocked by the complete voice/media workflow, real carrier interoperability, cross-platform native smoke tests, security/load qualification, and signing and notarization credentials in the release environment. This is an implementation in progress, not a certified telephony release.
+## License
+
+Copyright © 2026 DevSolux. See [LICENSE](LICENSE) for the terms.
