@@ -31,7 +31,7 @@ tokio-util = "0.7"
 uuid = { version = "1", features = ["v4"] }
 # Without default features 0.8 has no runtime backend; platform-tokio provides the
 # UDP/TCP/TLS transports used here. WebSocket support is not compiled in.
-rsipstack = { version = "~0.8.12", default-features = false, features = ["platform-tokio", "rustls", "srv_lookup"] }
+rsipstack = { version = "~0.8.13", default-features = false, features = ["platform-tokio", "rustls", "srv_lookup"] }
 phonenumber = "=0.3.10"
 chrono-tz = "0.10"
 async-trait = "0.1"
@@ -52,14 +52,14 @@ whisper-rs = { version = "0.16", default-features = false }
 
 # Text payloads are encrypted before they are written to the local database.
 # fallible_uint keeps the checked u64/usize column conversions used by the store.
-rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 aes-gcm = "0.11"
 # The default v1 feature selects the macOS keychain, Windows Credential Manager,
 # or Linux Secret Service store; existing keyring 3 entries keep their identifiers.
 keyring = "4"
 sha2 = "0.11"
 argon2 = "0.6"
-lettre = { version = "=0.11.25", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
+lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots"] }
 tempfile = "3"
 
 [features]

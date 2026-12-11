@@ -7,7 +7,7 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "preinstall": "node scripts/check-node.mjs",
     "dev": "vite",
@@ -37,23 +37,23 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "vue": "^3.5.47",
-    "vue-i18n": "^11.4.25"
+    "vue-i18n": "^11.4.28"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.1",
-    "vue-tsc": "^3.3.14",
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.4.1",
     "eslint": "^10.16.0",
     "@eslint/js": "^10.0.1",
     "eslint-plugin-vue": "^10.13.0",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.75.0",
     "prettier": "^3.10.2",
     "@playwright/test": "^1.65.2",
     "vitest": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.1.0",
     "yaml": "^2.9.1",
     "smol-toml": "^1.9.1"
   }
