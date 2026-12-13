@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir, readlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +150,37 @@ for (const name of workflows) {
       `${name} must pin ${action} to a full commit SHA.`,
     );
 }
+// Skills have one copy in .agents/skills, which Codex reads. Claude Code reads .claude/skills, where each is a link.
+const skillNames = (await readdir(join(root, '.agents/skills'), { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+const skillFields = ['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools'];
+for (const name of skillNames) {
+  assert.ok(/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && name.length <= 64, `Invalid skill name: ${name}`);
+  const frontmatter = (await read(`.agents/skills/${name}/SKILL.md`)).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  assert.ok(frontmatter, `${name}/SKILL.md needs YAML frontmatter.`);
+  const meta = parse(frontmatter[1]);
+  assert.equal(meta.name, name, `${name}/SKILL.md must declare name: ${name}.`);
+  assert.ok(
+    typeof meta.description === 'string' && meta.description.trim() && meta.description.length <= 1024,
+    `${name}/SKILL.md needs a description of 1 to 1024 characters.`,
+  );
+  for (const field of Object.keys(meta))
+    assert.ok(skillFields.includes(field), `${name}/SKILL.md uses ${field}, which only some clients read.`);
+  const link = join(root, '.claude/skills', name);
+  const target = `../../.agents/skills/${name}`;
+  const entry = await lstat(link).catch(() => null);
+  // Git without symlink support checks a link out as a file that holds its target.
+  const linked = entry?.isSymbolicLink()
+    ? (await readlink(link)) === target
+    : entry?.isFile() && (await readFile(link, 'utf8')) === target;
+  assert.ok(linked, `.claude/skills/${name} must be a relative symlink to ${target}, never a copy.`);
+}
+for (const entry of await readdir(join(root, '.claude/skills'), { withFileTypes: true }))
+  assert.ok(
+    entry.isDirectory() || skillNames.includes(entry.name),
+    `.claude/skills/${entry.name} points to no skill in .agents/skills.`,
+  );
 for (const path of sourcePaths) {
   const text = await readFile(path, 'utf8');
   for (const match of text.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
@@ -183,5 +214,5 @@ for (const path of allFiles) {
   }
 }
 console.log(
-  `Support project checks passed: version, desktop configuration, ${locales.length} locales × ${keys.length} messages, ${declarations.length} native command registrations, ${workflows.length} release workflows, and source boundaries.`,
+  `Support project checks passed: version, desktop configuration, ${locales.length} locales × ${keys.length} messages, ${declarations.length} native command registrations, ${workflows.length} release workflows, ${skillNames.length} shared skills, and source boundaries.`,
 );

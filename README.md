@@ -183,7 +183,7 @@ On macOS, `make build` writes `dist/` and `src-tauri/target/release/support`, an
 
 ### Dependencies
 
-`pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files, and normal commands never regenerate them. `make dependency-candidates` re-resolves both in a scratch copy and writes the results to the ignored `dependency-candidates/` folder, leaving the reviewed locks untouched. Upgrades follow [`.claude/skills/dependency-and-runtime-standards/SKILL.md`](.claude/skills/dependency-and-runtime-standards/SKILL.md): caret ranges in `package.json`, major or minor requirements in `Cargo.toml`, and the existing `=` and `~` constraints kept.
+`pnpm-lock.yaml` and `src-tauri/Cargo.lock` are reviewed files, and normal commands never regenerate them. `make dependency-candidates` re-resolves both in a scratch copy and writes the results to the ignored `dependency-candidates/` folder, leaving the reviewed locks untouched. Upgrades follow [`.agents/skills/dependency-and-runtime-standards/SKILL.md`](.agents/skills/dependency-and-runtime-standards/SKILL.md): caret ranges in `package.json`, major or minor requirements in `Cargo.toml`, and the existing `=` and `~` constraints kept.
 
 pnpm settings live in `pnpm-workspace.yaml`, including strict engine checks and a dependency check before every script. No dependency needs a build script. The pnpm 12 lockfile records both the package-manager environment and the project dependencies, and native frontend binaries arrive as platform-specific optional packages. See the pnpm [configuration](https://pnpm.io/package_json) and [lockfile format](https://pnpm.io/lockfile) documentation.
 

@@ -170,13 +170,8 @@ Make one commit per logical change. Each commit does one thing and stands on its
 
 ## Skills
 
-Project skills live in `.claude/skills/`, and `.agents/skills` links to the same folder. Read the matching `SKILL.md` before starting.
+Each skill has one copy, in `.agents/skills/<name>/SKILL.md`, where Codex finds it. Every entry in `.claude/skills/` is a relative symlink to that copy, so Claude Code loads the same file. Clients choose a skill by its description. An agent without skill support reads the `SKILL.md` whose description matches the task. When a task crosses areas, read every skill whose area it touches, not only the one a client chose.
 
-| Skill                              | Use it for                                                                       |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `tauri-desktop`                    | Rust core, commands, capabilities, workers, storage, tray, menus, packaging      |
-| `vue-frontend`                     | Views, composables, IPC calls, i18n, CSS, Vitest and Playwright                  |
-| `apple-design`                     | Human Interface Guidelines reviews, accessibility, polish, and macOS fit         |
-| `dependency-and-runtime-standards` | Version bumps, added or removed dependencies, lockfiles, Rust and Node baselines |
+A new skill goes in `.agents/skills/` with only the Agent Skills frontmatter fields, linked with `ln -s ../../.agents/skills/<name> .claude/skills/<name>`. Never copy a skill into `.claude/skills/`; `scripts/check-project.mjs` rejects copies and client-specific fields. A Windows checkout needs Git symlinks enabled, or Claude Code finds no skills.
 
-The first three adapt `engineering-desktop-app-engineer`, `engineering-frontend-developer`, and `design-apple` from the Agents catalog to this codebase. Catalog pages and Apple's guidelines are read on demand and not copied into this repository.
+`tauri-desktop`, `vue-frontend`, and `apple-design` adapt `engineering-desktop-app-engineer`, `engineering-frontend-developer`, and `design-apple` from the Agents catalog to this codebase. Catalog pages and Apple's guidelines are read on demand and not copied into this repository.
