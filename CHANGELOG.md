@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-11
+
+Initial release.
+
+### Added
+
+- On-device dictation with an imported Whisper GGML model, a persistent capture bar, autosave, a focus mode, 44 speech-language identifiers, and a multilingual mode. Audio stays in bounded memory and is never written to a file.
+- Notes with locale-aware search, pins, archives, and UTF-8 `.txt` and `.md` import and export.
+- A knowledge library for plain text and Markdown reference documents, private by default and deduplicated by content hash, with lexical search over a memory-only SQLite FTS5 index.
+- Intakes created from saved notes, with request categories, exact source quotations, factual summaries, and an evidence review.
+- SMTP handoffs to departments over TLS or STARTTLS after explicit approval, sent from a durable native outbox. An ambiguous result becomes **Delivery unknown** instead of an automatic retry.
+- Optional AI summarize, improve, and translate through OpenAI, Anthropic, or OpenRouter with your own credential. Each run needs approval of the provider, model, and source revision, and results stay separate from the original text.
+- SIP trunk and phone number settings with signaling checks and direct-inbound diagnostics. Voice calls are blocked.
+- AES-GCM encryption of sensitive text before it reaches SQLite, credentials kept only in the operating system credential store, and passphrase-protected `.support` backups using Argon2id.
+- Light, dark, and system appearance, and seven interface languages: English, German, Turkish, Spanish, French, Ukrainian, and Russian.
+- Local quality gates (`make verify`, `make ci`, `make ci-linux`), pre-commit and pre-push Git hooks, secret and advisory scans, and a weekly audit job on macOS.
+- A release workflow that builds macOS, Windows, and Linux installers, signs them natively or with cosign, and drafts a GitHub release for review.
+
+[1.0.0]: https://github.com/devsolux/support/releases/tag/v1.0.0
