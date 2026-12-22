@@ -305,6 +305,12 @@ fn read_text(path: &std::path::Path) -> AppResult<String> {
     Ok(text)
 }
 
+// The editor and the quote fields use LF. A note that kept CRLF could never match a quotation
+// spanning two lines.
+fn editor_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 fn file_title(path: &std::path::Path) -> String {
     let title = path
         .file_stem()
@@ -333,6 +339,13 @@ mod import_tests {
         )
         .unwrap();
         assert_eq!(read_text(&path).unwrap_err().code, "text_limit");
+    }
+    #[test]
+    fn imported_notes_use_the_line_endings_of_the_editor() {
+        assert_eq!(
+            editor_newlines("One\r\nTwo\rThree\nFour"),
+            "One\nTwo\nThree\nFour"
+        );
     }
     #[test]
     fn a_bounded_bom_document_preserves_all_text() {
@@ -383,7 +396,7 @@ pub async fn import_text(
                 store.transaction(|store| {
                     let mut note = store.create_note()?;
                     note.title = title;
-                    note.text = text;
+                    note.text = editor_newlines(&text);
                     store.update_note(note, 0)
                 })
             })?;
