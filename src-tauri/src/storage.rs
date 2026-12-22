@@ -130,7 +130,7 @@ impl Store {
 
     // Record identifiers are stored in the clear and an SMTP secret name digests the account, so
     // the names stay together inside one sealed payload.
-    fn saved_credentials(&self) -> AppResult<BTreeSet<String>> {
+    pub fn saved_credentials(&self) -> AppResult<BTreeSet<String>> {
         Ok(self.record("credentials", "index")?.unwrap_or_default())
     }
 

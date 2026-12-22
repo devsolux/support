@@ -3,6 +3,7 @@ use crate::{
     domain::now_ms,
     error::{AppError, AppResult},
     storage::Store,
+    telephony::Vault,
     workbench::{
         self, Delivery, DeliveryState, Integrations, ReviewEvent, SmtpSecurity, SmtpSettings,
         Ticket,
@@ -186,6 +187,43 @@ pub fn queue(store: &Store, id: &str, expected_revision: i64) -> AppResult<()> {
     })
 }
 
+/// Saves the connection settings, holds the work they no longer authorize, and deletes the
+/// credential of a replaced account, which no screen could use or remove afterwards.
+pub fn save_integrations(
+    store: &Store,
+    mut settings: Integrations,
+    vault: &dyn Vault,
+) -> AppResult<Integrations> {
+    settings.validate()?;
+    store.transaction(|store| {
+        if workbench::integrations(store)?.revision != settings.revision {
+            return Err(AppError::new(
+                "conflict",
+                "Connection settings changed. Reload before saving.",
+            ));
+        }
+        settings.revision = workbench::next_revision(settings.revision)?;
+        store.save_record("integrations", "default", &settings)?;
+        for mut job in store.records::<Delivery>("deliveries")? {
+            if job.state == DeliveryState::Pending && !authorized(&job, &settings) {
+                job.state = DeliveryState::Held;
+                job.error_code = Some("authorization_changed".into());
+                job.updated_at = now_ms();
+                store.save_record("deliveries", &job.id, &job)?;
+            }
+        }
+        // Last, so a locked credential store rolls the whole save back.
+        let current = secret_name(&settings.smtp);
+        for name in store.saved_credentials()? {
+            if name.starts_with("smtp-") && name != current {
+                store.note_credential(&name, false)?;
+                vault.delete(&name)?;
+            }
+        }
+        Ok(settings)
+    })
+}
+
 pub fn authorized(job: &Delivery, config: &Integrations) -> bool {
     config.smtp.enabled
         && job.smtp.same_account(&config.smtp)
@@ -362,6 +400,53 @@ mod tests {
         };
         assert_ne!(secret_name(&first), secret_name(&second));
         assert!(!first.same_account(&second));
+    }
+    #[test]
+    fn replacing_an_smtp_account_deletes_only_its_credential() {
+        #[derive(Default)]
+        struct Keychain {
+            deleted: std::cell::RefCell<Vec<String>>,
+            locked: std::cell::Cell<bool>,
+        }
+        impl Vault for Keychain {
+            fn put(&self, _: &str, _: &str) -> AppResult<()> {
+                unreachable!("Saving settings never writes a credential")
+            }
+            fn delete(&self, name: &str) -> AppResult<()> {
+                if self.locked.get() {
+                    return Err(AppError::new("vault_locked", "Synthetic locked store."));
+                }
+                self.deleted.borrow_mut().push(name.into());
+                Ok(())
+            }
+        }
+        let store = Store::open(std::path::Path::new(":memory:"), &[7; 32]).unwrap();
+        let vault = Keychain::default();
+        let mut settings = Integrations::default();
+        settings.smtp.host = "smtp.example.com".into();
+        settings.smtp.from = "intake@example.com".into();
+        let mut settings = save_integrations(&store, settings, &vault).unwrap();
+        let old = secret_name(&settings.smtp);
+        store.note_credential(&old, true).unwrap();
+        store.note_credential("openai", true).unwrap();
+
+        settings.smtp.enabled = true;
+        let mut settings = save_integrations(&store, settings, &vault).unwrap();
+        assert!(vault.deleted.borrow().is_empty());
+
+        settings.smtp.host = "mail.example.com".into();
+        vault.locked.set(true);
+        let error = save_integrations(&store, settings.clone(), &vault).unwrap_err();
+        assert_eq!(error.code, "vault_locked");
+        assert_eq!(store.credential_status(&old).unwrap(), "saved");
+        let saved = workbench::integrations(&store).unwrap();
+        assert_eq!(saved.smtp.host, "smtp.example.com");
+
+        vault.locked.set(false);
+        save_integrations(&store, settings, &vault).unwrap();
+        assert_eq!(*vault.deleted.borrow(), [old.as_str()]);
+        assert_eq!(store.credential_status(&old).unwrap(), "missing");
+        assert_eq!(store.credential_status("openai").unwrap(), "saved");
     }
     #[test]
     fn one_source_revision_cannot_be_queued_twice() {

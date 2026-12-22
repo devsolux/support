@@ -143,7 +143,7 @@ pub async fn queue_ticket(
 pub async fn save_integrations(
     window: WebviewWindow,
     core: State<'_, Arc<AppCore>>,
-    mut settings: Integrations,
+    settings: Integrations,
 ) -> AppResult<Integrations> {
     check_window(&window)?;
     let app = window.app_handle().clone();
@@ -153,30 +153,8 @@ pub async fn save_integrations(
         if core.dispatching.load(Ordering::Acquire) {
             return Err(busy());
         }
-        settings.validate()?;
-        core.with_store(|store| {
-            store.transaction(|store| {
-                let current = workbench::integrations(store)?;
-                if current.revision != settings.revision {
-                    return Err(AppError::new(
-                        "conflict",
-                        "Connection settings changed. Reload before saving.",
-                    ));
-                }
-                settings.revision = workbench::next_revision(settings.revision)?;
-                store.save_record("integrations", "default", &settings)?;
-                for mut job in store.records::<Delivery>("deliveries")? {
-                    if job.state == DeliveryState::Pending
-                        && !crate::handoff::authorized(&job, &settings)
-                    {
-                        job.state = DeliveryState::Held;
-                        job.error_code = Some("authorization_changed".into());
-                        job.updated_at = now_ms();
-                        store.save_record("deliveries", &job.id, &job)?;
-                    }
-                }
-                Ok(())
-            })
+        let settings = core.with_store(|store| {
+            crate::handoff::save_integrations(store, settings, &crate::telephony::OsVault)
         })?;
         crate::handoff::notify(&app, &core);
         Ok(settings)

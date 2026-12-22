@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Text fields stop at the limit the application accepts. Cyrillic, Turkish, and accented text could pass the field and then be rejected on save.
 - Library search finds Japanese and Korean words inside a sentence, not only words set apart by spaces.
 - A phone greeting can contain line breaks.
+- Changing the SMTP account deletes the password of the previous account from the credential store.
 
 ## [1.0.0] - 2026-12-11
 
