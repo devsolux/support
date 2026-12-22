@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A recording that never starts leaves no blank note behind, and does not mark an existing note as missing speech.
 - A full workspace, an unsupported document, a failed export, a failed SMTP test, an unsupported microphone format, and a failed transcription each explain what to do next instead of showing a general message.
 - Notes imported from files with Windows line endings accept quotations that span several lines.
+- A title generated from the first line of a note no longer cuts an emoji in half.
 
 ## [1.0.0] - 2026-12-11
 

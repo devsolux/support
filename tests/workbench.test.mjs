@@ -51,6 +51,9 @@ test('untitled notes use the first nonempty source line', () => {
   assert.equal(noteTitle(note('one', { text: '\nMeeting summary\nNext line' }), 'Untitled'), 'Meeting summary');
   assert.equal(noteTitle(note('two'), 'Untitled'), 'Untitled');
 });
+test('a generated title never splits a character', () => {
+  assert.equal(noteTitle({ title: '', text: `${'a'.repeat(69)}😀 tail` }, 'Untitled'), `${'a'.repeat(69)}😀`);
+});
 test('word counting supports Latin text and empty input', () => {
   assert.equal(wordCount('A clear idea becomes a note.'), 6);
   assert.equal(wordCount('   '), 0);

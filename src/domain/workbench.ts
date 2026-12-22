@@ -118,7 +118,7 @@ export const EMPTY_WORKBENCH: Workbench = {
 };
 
 export function noteTitle(note: Pick<Note, 'title' | 'text'>, fallback: string): string {
-  return note.title.trim() || note.text.trim().split('\n')[0]?.slice(0, 70) || fallback;
+  return note.title.trim() || [...(note.text.trim().split('\n')[0] ?? '')].slice(0, 70).join('') || fallback;
 }
 export function wordCount(text: string, locale = 'en'): number {
   if (typeof Intl.Segmenter === 'function') {
