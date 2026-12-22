@@ -13,6 +13,7 @@ import {
   type TelephonySnapshot,
   type TrunkConfig,
 } from '../domain/telephony';
+import { vMaxBytes } from '../composables/maxBytes';
 const emit = defineEmits<{ dirty: [value: boolean] }>();
 const { t, te } = useI18n();
 // Non-telephony codes (vault_locked, invalid_payload) have no SIP label; never show raw codes.
@@ -320,7 +321,9 @@ async function commitImport() {
         <fieldset :disabled="busy || checking">
           <legend>{{ t('sipTrunks') }}</legend>
           <div class="form-grid">
-            <label>{{ t('connectionName') }}<input v-model="trunk.name" maxlength="100" required /></label>
+            <label
+              >{{ t('connectionName') }}<input v-model="trunk.name" v-max-bytes="100" maxlength="100" required
+            /></label>
             <label
               >{{ t('providerProduct')
               }}<select v-model="trunk.profile_id" @change="chooseProfile">
@@ -459,8 +462,10 @@ async function commitImport() {
                 </option>
               </select></label
             >
-            <label>{{ t('label') }}<input v-model="phone.label" maxlength="100" /></label
-            ><label>{{ t('providerNumberId') }}<input v-model="phone.provider_id" maxlength="128" /></label>
+            <label>{{ t('label') }}<input v-model="phone.label" v-max-bytes="100" maxlength="100" /></label
+            ><label
+              >{{ t('providerNumberId') }}<input v-model="phone.provider_id" v-max-bytes="128" maxlength="128"
+            /></label>
             <label
               >{{ t('businessTimezone')
               }}<input v-model="phone.timezone" placeholder="Europe/Berlin" maxlength="80" required
@@ -478,7 +483,9 @@ async function commitImport() {
               </select></label
             >
           </div>
-          <label>{{ t('greetingText') }}<textarea v-model="phone.greeting" maxlength="2000" required /></label>
+          <label
+            >{{ t('greetingText') }}<textarea v-model="phone.greeting" v-max-bytes="2000" maxlength="2000" required />
+          </label>
           <p class="help">{{ t('phoneSavedDisabled') }}</p>
         </fieldset>
         <p v-if="normalized" role="status">

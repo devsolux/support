@@ -7,6 +7,7 @@ import {
   byteLength,
   canSendToAi,
   clampBytes,
+  clampInsertion,
   editSnapshot,
   isDirty,
   makeDraft,
@@ -59,6 +60,13 @@ test('byte clamping keeps whole characters within the native UTF-8 limit', () =>
   assert.equal(clampBytes('ab😀', 5), 'ab');
 });
 
+test('an oversized insertion loses its own end and never the text after the caret', () => {
+  assert.deepEqual(clampInsertion('abc', 1, 3), { text: 'abc', caret: 1 });
+  // "жж" was typed after "a" in "a|bc", with room for two more bytes.
+  assert.deepEqual(clampInsertion('aжжbc', 3, 5), { text: 'aжbc', caret: 2 });
+  assert.deepEqual(clampInsertion('ab😀', 4, 5), { text: 'ab', caret: 2 });
+  assert.deepEqual(clampInsertion('жжж', 0, 4), { text: 'жж', caret: 0 });
+});
 test('empty editor has no fabricated note', () => {
   assert.equal(makeDraft().id, '');
   assert.equal(isDirty(makeDraft()), false);

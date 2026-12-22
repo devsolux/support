@@ -14,6 +14,7 @@ import {
   type TicketStatus,
   type Workbench,
 } from '../domain/workbench';
+import { vMaxBytes } from '../composables/maxBytes';
 import AppIcon from '../components/AppIcon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 const props = defineProps<{ workbench: Workbench; notes: Note[]; sourceId: string | null }>();
@@ -342,13 +343,15 @@ async function remove() {
             <option v-for="intent in INTENTS" :key="intent" :value="intent">{{ t(intent) }}</option>
           </select></label
         ><label
-          >{{ t('exactQuote') }}<textarea v-model="request.statement" rows="3" maxlength="8000" dir="auto" />
+          >{{ t('exactQuote')
+          }}<textarea v-model="request.statement" v-max-bytes="8000" rows="3" maxlength="8000" dir="auto" />
         </label>
         <p v-if="request.statement && !source?.text.includes(request.statement)" class="field-error">
           {{ t('quoteMustMatch') }}
         </p>
         <label
-          >{{ t('reviewedSummary') }}<textarea v-model="request.summary" rows="3" maxlength="8000" dir="auto" />
+          >{{ t('reviewedSummary')
+          }}<textarea v-model="request.summary" v-max-bytes="8000" rows="3" maxlength="8000" dir="auto" />
         </label>
       </div>
       <button
@@ -377,7 +380,9 @@ async function remove() {
         <p dir="auto">{{ request.summary }}</p>
         <blockquote dir="auto">{{ request.statement }}</blockquote>
       </div>
-      <label>{{ t('reviewReason') }}<textarea v-model="reviewReason" rows="3" maxlength="2000" dir="auto" /></label
+      <label
+        >{{ t('reviewReason')
+        }}<textarea v-model="reviewReason" v-max-bytes="2000" rows="3" maxlength="2000" dir="auto" /></label
       ><label class="check-row"
         ><input v-model="confirmed" type="checkbox" />{{ t('reviewConfirmation') }}</label
       ></ConfirmDialog

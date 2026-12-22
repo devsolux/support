@@ -4,6 +4,7 @@ import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
 import { SPEECH_LANGUAGES, LANGUAGE_NAMES } from '../domain/types';
 import type { KnowledgeDocument, KnowledgeHit } from '../domain/workbench';
+import { vMaxBytes } from '../composables/maxBytes';
 import AppIcon from '../components/AppIcon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 const props = defineProps<{ documents: KnowledgeDocument[] }>();
@@ -135,6 +136,7 @@ function date(value: number) {
         <label class="search-field"
           ><AppIcon name="search" :size="17" /><input
             v-model="query"
+            v-max-bytes="500"
             type="search"
             maxlength="500"
             :placeholder="t('searchKnowledge')"

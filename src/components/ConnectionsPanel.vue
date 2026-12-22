@@ -4,6 +4,7 @@ import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
 import { addresses, INTENTS, type Integrations } from '../domain/workbench';
 import { sameValue } from '../domain/settings';
+import { vMaxBytes } from '../composables/maxBytes';
 import AppIcon from './AppIcon.vue';
 const props = defineProps<{ settings: Integrations; credential: 'saved' | 'missing' | 'locked' }>();
 const emit = defineEmits<{ error: [value: unknown]; reload: []; dirty: [value: boolean] }>();
@@ -210,7 +211,9 @@ async function testConnection() {
           </button>
         </header>
         <div class="form-grid">
-          <label>{{ t('departmentName') }}<input v-model="department.name" maxlength="120" required /></label
+          <label
+            >{{ t('departmentName')
+            }}<input v-model="department.name" v-max-bytes="120" maxlength="120" required /></label
           ><label
             >{{ t('priority') }}<input v-model.number="department.priority" type="number" min="0" max="100000" required
           /></label>

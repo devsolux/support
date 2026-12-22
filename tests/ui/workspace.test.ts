@@ -258,3 +258,53 @@ test('connection saves become clean immediately and discard restores the acknowl
     'smtp.example.test',
   );
 });
+test('review reasons and department names stay within the native byte limits', async () => {
+  const bytes = (field: { element: Element }) =>
+    new TextEncoder().encode((field.element as HTMLTextAreaElement).value).length;
+  const connections = mount(ConnectionsPanel, {
+    props: { settings: structuredClone(EMPTY_WORKBENCH.integrations), credential: 'missing' },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(connections);
+  await connections
+    .findAll('button')
+    .find((button) => button.text() === en.addDepartment)!
+    .trigger('click');
+  const name = connections.find('.department-form input[maxlength="120"]');
+  await name.setValue('Ж'.repeat(120));
+  expect(bytes(name)).toBe(120);
+
+  const ticket = {
+    id: 'synthetic-ticket',
+    note_id: 'synthetic-note',
+    note_revision: 0,
+    title: 'Synthetic intake',
+    transcript: 'Quote',
+    requests: [{ category: 'other' as const, statement: 'Quote', summary: 'Summary' }],
+    report_language: 'en' as const,
+    created_at: 1,
+    updated_at: 1,
+    revision: 0,
+    reviewed: false,
+    review_reasons: [],
+    history: [],
+    queued: false,
+    status: 'open' as const,
+  };
+  const intakes = mount(TicketsView, {
+    props: { workbench: { ...structuredClone(EMPTY_WORKBENCH), tickets: [ticket] }, notes: [], sourceId: null },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(intakes);
+  await intakes.find('.ticket-list-item').trigger('click');
+  await intakes
+    .findAll('button')
+    .find((button) => button.text() === en.reviewEvidence)!
+    .trigger('click');
+  await intakes.find('dialog textarea').setValue('Ж'.repeat(1500));
+  await intakes.find('dialog input[type="checkbox"]').setValue(true);
+  ipc.invoke.mockResolvedValueOnce(null);
+  await intakes.find('.dialog-actions .primary').trigger('click');
+  await flushPromises();
+  expect(ipc.invoke).toHaveBeenCalledWith('review_ticket', expect.objectContaining({ reason: 'Ж'.repeat(1000) }));
+});

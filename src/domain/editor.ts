@@ -44,6 +44,13 @@ export function clampBytes(text: string, max: number): string {
   }
   return result;
 }
+// Like `maxlength`, an oversized insertion loses its own end, never the text after the caret.
+export function clampInsertion(text: string, caret: number, max: number): { text: string; caret: number } {
+  if (byteLength(text) <= max) return { text, caret };
+  const after = text.slice(caret);
+  const before = clampBytes(text.slice(0, caret), Math.max(0, max - byteLength(after)));
+  return { text: clampBytes(before + after, max), caret: before.length };
+}
 export function editSnapshot(draft: Draft): NoteEdit {
   if (!draft.id) throw { code: 'note_missing', message: 'Select a note.' } satisfies AppError;
   if (
