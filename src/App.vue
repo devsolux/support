@@ -101,23 +101,25 @@ const errorMessage = computed(() => {
   if (code === 'settings_draft') return t('settingsDraft');
   if (code === 'busy') return t('errorBusy');
   if (['vault_locked', 'data_key_missing'].includes(code)) return t('errorVault');
-  if (['speech_model_required', 'invalid_model', 'unsupported_language', 'language_unsupported'].includes(code))
+  if (
+    [
+      'speech_model_required',
+      'invalid_model',
+      'unsupported_language',
+      'language_unsupported',
+      'transcription_failed',
+    ].includes(code)
+  )
     return t('errorModel');
   if (code === 'conflict') return t('errorConflict');
   if (['ai_failed', 'ai_timeout', 'key_required', 'invalid_key', 'model_required', 'consent_required'].includes(code))
     return t('errorAi');
-  if (['microphone', 'audio_device'].includes(code)) return t('errorMicrophone');
-  if (
-    [
-      'text_limit',
-      'ai_output_limit',
-      'recording_limit',
-      'audio_backpressure',
-      'audio_overflow',
-      'capacity_limit',
-    ].includes(code)
-  )
+  if (['microphone', 'audio_format'].includes(code)) return t('errorMicrophone');
+  if (['text_limit', 'ai_output_limit', 'recording_limit', 'audio_backpressure', 'audio_overflow'].includes(code))
     return t('errorLimit');
+  if (['history_full', 'workspace_limit'].includes(code)) return t('errorCapacity');
+  if (code === 'invalid_document') return t('errorDocument');
+  if (code === 'export_failed') return t('errorExport');
   if (
     [
       'route_missing',
@@ -127,6 +129,8 @@ const errorMessage = computed(() => {
       'routing_conflict',
       'invalid_smtp',
       'smtp_disabled',
+      'smtp_tls',
+      'smtp_test_failed',
     ].includes(code)
   )
     return t('errorRouting');

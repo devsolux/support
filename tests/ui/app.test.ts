@@ -97,3 +97,19 @@ test('discarding pending audio is not reported as a failure, and a lost micropho
   await flushPromises();
   expect(app.find('.error-banner p').text()).toBe(en.errorMicrophone);
 });
+test.each([
+  ['history_full', en.errorCapacity],
+  ['workspace_limit', en.errorCapacity],
+  ['invalid_document', en.errorDocument],
+  ['export_failed', en.errorExport],
+  ['smtp_test_failed', en.errorRouting],
+  ['smtp_tls', en.errorRouting],
+  ['audio_format', en.errorMicrophone],
+  ['transcription_failed', en.errorModel],
+])('native code %s explains what to do next', async (code, message) => {
+  const app = await openApp();
+  replies.create_note = rejectWith(code);
+  await app.find('.new-note-button').trigger('click');
+  await flushPromises();
+  expect(app.find('.error-banner p').text()).toBe(message);
+});
