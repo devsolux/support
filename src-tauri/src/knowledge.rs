@@ -58,6 +58,29 @@ pub fn import(
     Ok(document)
 }
 
+// unicode61 reads an unspaced run as one token, so a word inside a Japanese sentence, or a Korean
+// noun with its particle, would never match. A zero-width space ends the token and stays invisible.
+const BREAK: char = '\u{200b}';
+
+fn unspaced(character: char) -> bool {
+    matches!(character,
+        '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}'
+        | '\u{ff66}'..='\u{ff9f}' | '\u{20000}'..='\u{3ffff}')
+}
+
+fn tokenizable(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for character in text.chars() {
+        if unspaced(character) {
+            result.extend([BREAK, character, BREAK]);
+        } else {
+            result.push(character);
+        }
+    }
+    result
+}
+
 pub fn search(
     documents: Vec<KnowledgeDocument>,
     query: &str,
@@ -73,7 +96,7 @@ pub fn search(
     let terms: Vec<String> = query
         .split_whitespace()
         .take(12)
-        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+        .map(|term| format!("\"{}\"", tokenizable(term).replace('"', "\"\"")))
         .collect();
     if terms.is_empty() {
         return Ok(Vec::new());
@@ -82,19 +105,20 @@ pub fn search(
     let index = Connection::open_in_memory().map_err(AppError::storage)?;
     index.execute_batch("PRAGMA temp_store=MEMORY; CREATE VIRTUAL TABLE passages USING fts5(document_id UNINDEXED,title,content,source_hash UNINDEXED,tokenize='unicode61');").map_err(AppError::storage)?;
     for document in documents.into_iter().filter(|item| item.scope == scope) {
+        let title = tokenizable(&document.title);
         let mut chunk = String::new();
         let mut count = 0;
         for character in document.text.chars() {
             chunk.push(character);
             count += 1;
             if count >= 1_200 && character.is_whitespace() {
-                index.execute("INSERT INTO passages(document_id,title,content,source_hash) VALUES(?1,?2,?3,?4)", params![document.id,document.title,chunk,document.source_hash]).map_err(AppError::storage)?;
+                index.execute("INSERT INTO passages(document_id,title,content,source_hash) VALUES(?1,?2,?3,?4)", params![document.id,title,tokenizable(&chunk),document.source_hash]).map_err(AppError::storage)?;
                 chunk.clear();
                 count = 0;
             }
         }
         if !chunk.is_empty() {
-            index.execute("INSERT INTO passages(document_id,title,content,source_hash) VALUES(?1,?2,?3,?4)", params![document.id,document.title,chunk,document.source_hash]).map_err(AppError::storage)?;
+            index.execute("INSERT INTO passages(document_id,title,content,source_hash) VALUES(?1,?2,?3,?4)", params![document.id,title,tokenizable(&chunk),document.source_hash]).map_err(AppError::storage)?;
         }
     }
     let mut statement = index.prepare("SELECT document_id,title,snippet(passages,2,'','', ' … ', 48),source_hash FROM passages WHERE passages MATCH ?1 ORDER BY bm25(passages),document_id LIMIT 12").map_err(AppError::storage)?;
@@ -102,8 +126,8 @@ pub fn search(
         .query_map([terms.join(" OR ")], |row| {
             Ok(KnowledgeHit {
                 document_id: row.get(0)?,
-                title: row.get(1)?,
-                excerpt: row.get(2)?,
+                title: row.get::<_, String>(1)?.replace(BREAK, ""),
+                excerpt: row.get::<_, String>(2)?.replace(BREAK, ""),
                 source_hash: row.get(3)?,
             })
         })
@@ -173,5 +197,23 @@ mod tests {
             )
             .is_ok()
         );
+    }
+    #[test]
+    fn words_inside_unspaced_japanese_and_korean_text_are_found() {
+        let store = Store::open(std::path::Path::new(":memory:"), &[7; 32]).unwrap();
+        for (text, language) in [
+            ("この請求書は月末までに支払ってください。", "ja"),
+            ("청구서를 확인해 주세요.", "ko"),
+        ] {
+            import(&store, "資料".into(), text.into(), language.into()).unwrap();
+        }
+        let find = |query| search(store.records("knowledge").unwrap(), query, "private").unwrap();
+        let hits = find("請求書");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "資料");
+        assert!(hits[0].excerpt.contains("この請求書は"));
+        assert_eq!(find("청구서").len(), 1);
+        // A phrase still needs adjacent characters in order.
+        assert!(find("書求請").is_empty());
     }
 }

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Notes imported from files with Windows line endings accept quotations that span several lines.
 - A title generated from the first line of a note no longer cuts an emoji in half.
 - Text fields stop at the limit the application accepts. Cyrillic, Turkish, and accented text could pass the field and then be rejected on save.
+- Library search finds Japanese and Korean words inside a sentence, not only words set apart by spaces.
 
 ## [1.0.0] - 2026-12-11
 
