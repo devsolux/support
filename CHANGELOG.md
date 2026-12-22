@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Discarding a recording no longer shows a failure message.
+- A recording that never starts leaves no blank note behind, and does not mark an existing note as missing speech.
 
 ## [1.0.0] - 2026-12-11
 

@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n';
 import App from '../../src/App.vue';
 import en from '../../src/locales/en.json';
 import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
-import { settings, workspace } from '../fixtures/workspace';
+import { note, settings, workspace } from '../fixtures/workspace';
 
 type Handler = (event: { payload: unknown }) => void;
 const ipc = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), handlers: new Map<string, unknown>() }));
@@ -15,6 +15,7 @@ let replies: Record<string, () => unknown> = {};
 let wrapper: { unmount: () => void } | undefined;
 const speechModel = { id: 'synthetic-model', name: 'Synthetic', size_bytes: 1, multilingual: true };
 const send = (event: string, payload: unknown) => (ipc.handlers.get(event) as Handler)({ payload });
+const calls = (name: string) => ipc.invoke.mock.calls.filter(([command]) => command === name);
 beforeEach(() => {
   replies = {
     bootstrap: () => ({
@@ -48,7 +49,40 @@ async function openApp() {
   await flushPromises();
   return app;
 }
+function rejectWith(code: string) {
+  return () => {
+    throw { code, message: 'Synthetic failure' };
+  };
+}
 
+test('dictation from Overview leaves note creation and cleanup to the native recorder', async () => {
+  const app = await openApp();
+  replies.start_recording = rejectWith('busy');
+  await app.find('.record-button').trigger('click');
+  await flushPromises();
+  expect(calls('start_recording')).toEqual([['start_recording', { noteId: null }]]);
+  expect(calls('create_note')).toHaveLength(0);
+});
+test('a native note created for dictation is opened when recording starts', async () => {
+  const app = await openApp();
+  const created = { ...note('dictated'), title: '', text: '', revision: 1 };
+  const recording = {
+    ...workspace().recording,
+    revision: 1,
+    phase: 'starting',
+    session_id: 'synthetic-session',
+    note_id: created.id,
+  };
+  replies.start_recording = () => {
+    send('support:recording', recording);
+    send('support:note', created);
+    return recording;
+  };
+  await app.find('.record-button').trigger('click');
+  await flushPromises();
+  expect((app.find('#note-text').element as HTMLTextAreaElement).value).toBe('');
+  expect(app.find('.error-banner').exists()).toBe(false);
+});
 test('discarding pending audio is not reported as a failure, and a lost microphone is', async () => {
   const app = await openApp();
   const stopped = (revision: number, code: string) => ({

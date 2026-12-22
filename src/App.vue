@@ -278,8 +278,9 @@ async function record() {
     return;
   }
   await w.perform(async () => {
-    if (page.value !== 'workspace' || !selected.value) await w.newNote();
-    await w.startRecording();
+    // Rust creates the note for a new dictation, and removes it if capture never starts.
+    if (page.value === 'workspace' && selected.value) await w.startRecording();
+    else await w.startRecording(null);
     page.value = 'workspace';
   });
 }

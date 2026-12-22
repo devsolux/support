@@ -196,6 +196,7 @@ impl Recorder {
                 run_session(&worker_core, &worker_app, &note_for_worker.id, &settings, &controls)
             )).unwrap_or_else(|_| Err(AppError::new("transcription_failed", "Speech processing stopped unexpectedly. Completed text is still saved.")));
             let mut error = result.err();
+            let captured = worker_core.recorder.snapshot().phase != RecordingPhase::Starting;
             if controls.abort.load(Ordering::Acquire) && error.is_none() {
                 error = Some(AppError::new("recording_cancelled", "Recording was cancelled. Completed text is saved; unprocessed audio was discarded."));
             }
@@ -206,7 +207,7 @@ impl Recorder {
                     store.delete_note(&note.id)?;
                     return Ok(None);
                 }
-                note.warning = error.as_ref().map(|error| error.code.to_owned()).or(prior_warning);
+                note.warning = closing_warning(captured, error.as_ref(), prior_warning);
                 let revision = note.revision;
                 store.update_note(note, revision).map(Some)
             });
@@ -263,6 +264,18 @@ impl Recorder {
         }
         Ok(snapshot)
     }
+}
+
+// A session that never opened the microphone lost no speech, so it must not mark the note.
+fn closing_warning(
+    captured: bool,
+    error: Option<&AppError>,
+    prior: Option<String>,
+) -> Option<String> {
+    error
+        .filter(|_| captured)
+        .map(|error| error.code.to_owned())
+        .or(prior)
 }
 
 fn send_segment(sender: &SyncSender<Vec<f32>>, segment: Vec<f32>) -> AppResult<()> {
@@ -557,6 +570,18 @@ mod tests {
         assert!(!recorder.snapshot().is_active());
         recorder.stop(false);
         assert!(!recorder.snapshot().is_active());
+    }
+    #[test]
+    fn only_a_session_that_captured_audio_marks_its_note() {
+        let error = AppError::new("microphone", "Synthetic failure.");
+        let prior = || Some("audio_overflow".to_owned());
+        assert_eq!(closing_warning(false, Some(&error), None), None);
+        assert_eq!(closing_warning(false, Some(&error), prior()), prior());
+        assert_eq!(
+            closing_warning(true, Some(&error), prior()).as_deref(),
+            Some("microphone")
+        );
+        assert_eq!(closing_warning(true, None, prior()), prior());
     }
     #[test]
     fn full_queue_returns_explicit_backpressure() {

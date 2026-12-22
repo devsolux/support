@@ -232,9 +232,9 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
     await invoke('delete_note', { id });
     receiveDeletion(id);
   }
-  async function startRecording() {
+  async function startRecording(noteId: string | null = draft.value.id || null) {
     await flush();
-    const snapshot = await invoke<RecordingSnapshot>('start_recording', { noteId: draft.value.id || null });
+    const snapshot = await invoke<RecordingSnapshot>('start_recording', { noteId });
     receiveRecording(snapshot);
   }
   async function processNote(request: AiRequest) {
