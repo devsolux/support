@@ -300,4 +300,8 @@ A production release is still blocked by the complete voice and media workflow, 
 
 ## License
 
-Support is released under the [MIT License](LICENSE). Copyright © 2026 DevSolux.
+Support and its documentation are released under the [MIT License](LICENSE).
+
+Copyright (c) DevSolux (www.devsolux.com)
+
+Installers place the same `LICENSE` file in the application's resource folder, such as `Support.app/Contents/Resources` on macOS. Dependencies and imported speech models keep their own licenses.
