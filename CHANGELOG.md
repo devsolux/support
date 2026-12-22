@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The copyright notice reads `Copyright (c) DevSolux (www.devsolux.com)` in the license, the installers, and the macOS About panel.
 - Installers include the full MIT License text as `LICENSE` in the application's resource folder.
+- Updated to Tauri 2.13.1, vue-i18n 11.5.3, and current releases of the other dependencies. These include upstream fixes for tray and window-focus deadlocks and a security fix in the translation fallback chain.
 
 ## [1.0.0] - 2026-12-11
 

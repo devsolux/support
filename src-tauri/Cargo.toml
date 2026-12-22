@@ -14,11 +14,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 unused_dependencies = "warn"
 
 [build-dependencies]
-tauri-build = { version = "=2.8.0", features = [] }
+tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
 # The application is a native process; no application server is started.
-tauri = { version = "=2.13.0", features = ["tray-icon"] }
+tauri = { version = "=2.13.1", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-clipboard-manager = "2"
