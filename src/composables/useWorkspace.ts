@@ -74,7 +74,8 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
       followNote = snapshot.note_id;
       void followRecording();
     }
-    if (snapshot.error) fail(snapshot.error);
+    // Discarding pending audio is the user's own request, not a failure to report.
+    if (snapshot.error && snapshot.error.code !== 'recording_cancelled') fail(snapshot.error);
   }
   async function flush(): Promise<void> {
     clearTimeout(timer);
