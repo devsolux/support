@@ -654,6 +654,14 @@ fn phone_assignments_and_import_duplicates_are_transactionally_rejected() {
         other.clone().validate(&settings).err().unwrap().code,
         "phone_conflict"
     );
+    let mut lines = edit.clone();
+    lines.greeting = "Hello,\nplease leave a message.".into();
+    assert!(lines.clone().validate(&settings).is_ok());
+    lines.greeting = "Hello\u{7}".into();
+    assert_eq!(
+        lines.validate(&settings).err().unwrap().code,
+        "phone_fields"
+    );
     settings.numbers.clear();
     let data = serde_json::to_string(&vec![edit, other]).unwrap();
     let preview = numbers::preview(&data, &settings).unwrap();

@@ -127,9 +127,11 @@ impl PhoneEdit {
             || !UI_LOCALES.contains(&self.report_language.as_str())
             || self.greeting.is_empty()
             || self.greeting.len() > 2000
-            || [&self.label, &self.provider_id, &self.greeting]
+            || [&self.label, &self.provider_id]
                 .iter()
                 .any(|s| s.chars().any(char::is_control))
+            // The greeting field is multi-line.
+            || self.greeting.chars().any(|c| c.is_control() && c != '\n')
         {
             return Err(error("phone_fields"));
         }
