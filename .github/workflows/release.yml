@@ -1,5 +1,6 @@
-# Builds, signs, and drafts a release for a v* tag. Every check, test, and scan runs locally first, so this workflow
-# only packages what the pre-push gates already passed. Nothing here publishes: a person reviews the draft.
+# Builds, signs, checks and publishes a release for a tag v1.2.3. The full local checks ran before the tag was created
+# (make release-check), so this repeats none of them. A manual run does the same without publishing anything.
+# docs/release.md explains the jobs, the secrets and what to do when a run fails.
 name: Release
 
 on:
@@ -12,114 +13,85 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # Cancelling would abandon a notarization in progress.
+  # Cancelling would abandon a notarization or a half uploaded draft.
   cancel-in-progress: false
+
+defaults:
+  run:
+    # Naming bash also turns on pipefail, on every system.
+    shell: bash
 
 jobs:
   prepare:
-    name: Match tag and version, choose signing
+    name: Check the version and choose the signatures
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # Signing secrets belong to this environment. Restrict it to v* tags in the repository settings.
-    environment: release
+    timeout-minutes: 10
+    # The environment holds the signing secrets and may allow only tags, so a manual run works without it.
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      release: ${{ steps.version.outputs.release }}
-      macos: ${{ steps.signing.outputs.macos }}
-      windows: ${{ steps.signing.outputs.windows }}
+      version: ${{ steps.prepare.outputs.version }}
+      macos: ${{ steps.prepare.outputs.macos }}
+      notary: ${{ steps.prepare.outputs.notary }}
+      windows: ${{ steps.prepare.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require a tag on main that matches package.json
-        id: version
-        run: |
-          version=$(jq -r .version package.json)
-          release=false
-          # A dispatch from a branch builds and signs without drafting a release.
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in package.json."
-              exit 1
-            fi
-            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-              echo "::error::Tag $GITHUB_REF_NAME points to a commit that is not on main."
-              exit 1
-            fi
-            release=true
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-      # Only whether a secret is set reaches this step, never its value. Half a set stops the run here instead of
-      # shipping bundles that look signed but that Gatekeeper or SmartScreen rejects.
-      - name: Choose signing
-        id: signing
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Only whether a value is set reaches this step, never the value.
+      - name: Check version, tag and changelog, and write the signing plan
+        id: prepare
         env:
-          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' && 1 || 0 }}
-          HAS_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD != '' && 1 || 0 }}
-          HAS_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' && 1 || 0 }}
-          HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' && 1 || 0 }}
-          HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' && 1 || 0 }}
-          HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' && 1 || 0 }}
-          HAS_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD != '' && 1 || 0 }}
-        run: |
-          login=$((HAS_APPLE_ID + HAS_APPLE_PASSWORD + HAS_APPLE_TEAM_ID))
-          if ((login != 0 && login != 3)); then
-            echo "::error::Set all of APPLE_ID, APPLE_PASSWORD, and APPLE_TEAM_ID, or none of them."
-            exit 1
-          fi
-          if ((HAS_APPLE_CERTIFICATE != HAS_APPLE_CERTIFICATE_PASSWORD)); then
-            echo "::error::Set both APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD, or neither."
-            exit 1
-          fi
-          if ((HAS_WINDOWS_CERTIFICATE != HAS_WINDOWS_CERTIFICATE_PASSWORD)); then
-            echo "::error::Set both WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD, or neither."
-            exit 1
-          fi
-          if ((login == 3 && HAS_APPLE_CERTIFICATE)); then
-            macos=notarized
-          elif ((HAS_APPLE_CERTIFICATE)); then
-            macos=certificate
-            echo "::warning::APPLE_ID, APPLE_PASSWORD, and APPLE_TEAM_ID are not set, so the Mac app is signed with the certificate but not notarized."
-          else
-            macos=cosign
-            echo "::warning::APPLE_CERTIFICATE is not set, so the Mac app is signed without a name and its Sigstore bundle is the only proof of origin."
-            if ((login == 3)); then
-              echo "::warning::APPLE_ID, APPLE_PASSWORD, and APPLE_TEAM_ID go unused. Apple notarizes only apps signed with the Developer ID certificate in APPLE_CERTIFICATE."
-            fi
-          fi
-          windows=cosign
-          if ((HAS_WINDOWS_CERTIFICATE)); then windows=certificate; fi
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
-          echo "windows=$windows" >> "$GITHUB_OUTPUT"
-          echo "Signing besides Sigstore: macOS $macos, Windows $windows" >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' }}
+          HAS_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD != '' }}
+          HAS_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          HAS_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          HAS_APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY != '' }}
+          HAS_AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID != '' }}
+          HAS_AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          HAS_AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+          HAS_AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT != '' }}
+          HAS_AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
+          HAS_AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE != '' }}
+        run: node scripts/release.mjs prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: src-tauri/target/release-notes/notes.md
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
 
   build:
     name: Build ${{ matrix.target }}
     needs: prepare
-    environment: release
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # 24.04 matches make ci-linux and keeps the glibc floor low enough for current LTS systems.
-          - platform: linux
-            os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - platform: windows
-            os: windows-2025
-            target: x86_64-pc-windows-msvc
-          - platform: macos
-            os: macos-26-intel
-            target: x86_64-apple-darwin
-            arch: x64
-          - platform: macos
-            os: macos-26
-            target: aarch64-apple-darwin
-            arch: arm64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+          - { target: linux-x86_64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu }
+          - { target: linux-aarch64, runner: ubuntu-24.04-arm, triple: aarch64-unknown-linux-gnu }
+          - { target: macos-aarch64, runner: macos-26, triple: aarch64-apple-darwin }
+          - { target: macos-x86_64, runner: macos-26-intel, triple: x86_64-apple-darwin }
+          - { target: windows-x64, runner: windows-2025, triple: x86_64-pc-windows-msvc }
+          # Compiled for ARM on x64. The job windows-arm64 starts the result.
+          - { target: windows-arm64, runner: windows-2025, triple: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    # Longer than two notarizations of 30 minutes each and a build with an empty cache.
+    timeout-minutes: 150
+    env:
+      TARGET: ${{ matrix.target }}
+      TRIPLE: ${{ matrix.triple }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,28 +99,40 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          # A cache restored into a release build could carry poisoned packages.
           package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Compare the signing plan with the last release
+        if: runner.os == 'macOS' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_PLAN: ${{ needs.prepare.outputs.macos }}
+        run: node scripts/release.mjs baseline "$TARGET"
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang cmake file libasound2-dev \
-            libayatana-appindicator3-dev libclang-dev libdbus-1-dev libgtk-3-dev librsvg2-dev libssl-dev \
-            libwebkit2gtk-4.1-dev patchelf pkg-config xdg-utils
-      - name: Locate libclang
+          xargs -a scripts/ci/linux-packages.txt sudo apt-get install -y --no-install-recommends
+      - name: Point the build to LLVM
         if: runner.os == 'Windows'
-        shell: pwsh
         run: |
-          $library = Join-Path $env:ProgramFiles 'LLVM\bin'
-          if (-not (Test-Path (Join-Path $library 'libclang.dll'))) { throw 'LLVM with libclang is required.' }
-          "LIBCLANG_PATH=$library" >> $env:GITHUB_ENV
+          llvm='C:\Program Files\LLVM\bin'
+          if [ ! -f "$(cygpath "$llvm")/libclang.dll" ]; then
+            echo "::error::LLVM with libclang is required."
+            exit 1
+          fi
+          echo "LIBCLANG_PATH=$llvm" >> "$GITHUB_ENV"
+          if [ "$TARGET" = windows-arm64 ]; then
+            # whisper.cpp refuses the MSVC compiler for ARM. clang-cl uses the same libraries and linker.
+            echo "$llvm" >> "$GITHUB_PATH"
+            {
+              echo CC_aarch64_pc_windows_msvc=clang-cl
+              echo CXX_aarch64_pc_windows_msvc=clang-cl
+              echo CMAKE_GENERATOR_aarch64_pc_windows_msvc=Ninja
+            } >> "$GITHUB_ENV"
+          fi
       - name: Install the pinned Rust toolchain
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
+        id: tools
         run: |
           # Git for Windows checks out with CRLF line endings.
           channel=$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel *= *"\(.*\)"$/\1/p')
@@ -156,257 +140,331 @@ jobs:
             echo "::error::rust-toolchain.toml names no channel."
             exit 1
           fi
-          rustup toolchain install "$channel" --profile minimal --target "$TARGET" --no-self-update
+          rustup toolchain install "$channel" --profile minimal --target "$TRIPLE" --no-self-update
           rustc --version
+          echo "rust=$channel" >> "$GITHUB_OUTPUT"
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
+      # A tag only reads what a manual run on the default branch saved, so nothing foreign gets into a release.
+      # Without a fallback key a changed lockfile starts from nothing instead of from a stale compiler setup.
+      - name: Restore compiled dependencies
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+            ${{ steps.tools.outputs.store }}
+          key: release-${{ matrix.target }}-${{ matrix.runner }}-rust${{ steps.tools.outputs.rust }}-${{ hashFiles('.node-version', '.cargo/config.toml', 'pnpm-lock.yaml', 'src-tauri/Cargo.lock') }}
       - name: Install locked JavaScript dependencies
         run: pnpm install --frozen-lockfile
-      - name: Require reviewed dependency locks
-        run: pnpm check:locked
+      # Compiling runs the build scripts of every dependency, so it sees no secret.
+      - name: Compile
+        run: node scripts/release.mjs compile "$TARGET"
+      - name: Save compiled dependencies
+        if: >-
+          github.event_name == 'workflow_dispatch' && steps.cache.outputs.cache-hit != 'true' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+            ${{ steps.tools.outputs.store }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Import the Windows signing certificate
-        id: windows-certificate
-        if: runner.os == 'Windows' && needs.prepare.outputs.windows == 'certificate'
-        shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
-          try {
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
-            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
-            $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password |
-              Where-Object HasPrivateKey | Select-Object -First 1
-          } finally {
-            Remove-Item $pfx -ErrorAction SilentlyContinue
-          }
-          if (-not $certificate) { throw 'WINDOWS_CERTIFICATE holds no certificate with a private key.' }
-          $config = Join-Path $env:RUNNER_TEMP 'windows-signing.json'
-          @{ bundle = @{ windows = @{
-            certificateThumbprint = $certificate.Thumbprint
-            digestAlgorithm = 'sha256'
-            timestampUrl = $env:TIMESTAMP_URL
-          } } } | ConvertTo-Json -Depth 4 | Set-Content -Path $config -Encoding utf8
-          "config=$config" >> $env:GITHUB_OUTPUT
-
-      # Compiling runs the build scripts of every dependency, so it sees no secret. Bundling gets them.
-      - name: Build the macOS app
+      - name: Assemble the Mac app
         if: runner.os == 'macOS'
+        run: node scripts/release.mjs bundle "$TARGET"
+      # The only step with signing secrets, and only with those that the plan uses.
+      - name: Sign, pack and check the files
         env:
-          TARGET: ${{ matrix.target }}
-        run: pnpm tauri build --no-bundle --target "$TARGET" -- --locked
-      # Tauri imports the certificate into a temporary keychain, takes the identity from it, signs with the hardened
-      # runtime, and with an Apple ID notarizes the app and staples the ticket before it creates the disk image.
-      - name: Sign and bundle the macOS app
-        if: runner.os == 'macOS'
+          MACOS_PLAN: ${{ needs.prepare.outputs.macos }}
+          MACOS_NOTARY: ${{ needs.prepare.outputs.notary }}
+          WINDOWS_PLAN: ${{ needs.prepare.outputs.windows }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && needs.prepare.outputs.macos != 'ad-hoc' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && needs.prepare.outputs.macos != 'ad-hoc' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && needs.prepare.outputs.notary == 'apple-id' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && needs.prepare.outputs.notary == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && needs.prepare.outputs.notary == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && needs.prepare.outputs.notary == 'api-key' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && needs.prepare.outputs.notary == 'api-key' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_PRIVATE_KEY: ${{ runner.os == 'macOS' && needs.prepare.outputs.notary == 'api-key' && secrets.APPLE_API_PRIVATE_KEY || '' }}
+          AZURE_TENANT_ID: ${{ runner.os == 'Windows' && needs.prepare.outputs.windows == 'azure' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && needs.prepare.outputs.windows == 'azure' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && needs.prepare.outputs.windows == 'azure' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: node scripts/release.mjs pack "$TARGET"
+      - name: Delete the keychain and the key files
+        if: always() && runner.os == 'macOS'
+        run: node scripts/release.mjs forget-keys
+      - name: Start the finished files
+        if: matrix.target != 'windows-arm64'
         env:
-          TARGET: ${{ matrix.target }}
-          SIGNING: ${{ needs.prepare.outputs.macos }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          # Tauri treats an empty variable as a value, so unused credentials must not reach it.
-          case "$SIGNING" in
-            notarized) ;;
-            certificate) unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID ;;
-            cosign) unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID ;;
-            *)
-              echo "::error::Unknown signing: $SIGNING"
-              exit 1
-              ;;
-          esac
-          args=(--target "$TARGET")
-          # Signing without a name seals the bundle, so Apple silicon runs it once the quarantine flag is cleared.
-          if [ "$SIGNING" = cosign ]; then args+=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'); fi
-          pnpm tauri bundle "${args[@]}"
-      - name: Check the signature of the macOS app
-        if: runner.os == 'macOS'
-        env:
-          TARGET: ${{ matrix.target }}
-          SIGNING: ${{ needs.prepare.outputs.macos }}
-          TEAM: BJN7MCFNM8
-        run: |
-          app="src-tauri/target/$TARGET/release/bundle/macos/Support.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          details=$(codesign --display --verbose=4 "$app" 2>&1)
-          echo "$details"
-          require() {
-            if ! grep -Eq "$1" <<< "$details"; then
-              echo "::error::The signature of Support.app has no $2."
-              exit 1
-            fi
-          }
-          if [ "$SIGNING" = cosign ]; then
-            require '^Signature=adhoc$' 'seal without a name'
-            exit 0
-          fi
-          require '^Authority=Developer ID Application: ' 'Developer ID Application certificate'
-          require "^TeamIdentifier=$TEAM\$" "team $TEAM"
-          require '^CodeDirectory .*flags=.*runtime' 'hardened runtime'
-          require '^Timestamp=' 'secure timestamp'
-          if [ "$SIGNING" = notarized ]; then
-            xcrun stapler validate "$app"
-            spctl --assess --type execute --verbose=2 "$app"
-          fi
-      - name: Build Linux and Windows bundles
-        if: runner.os != 'macOS'
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          SIGNING_CONFIG: ${{ steps.windows-certificate.outputs.config }}
-          # The AppImage tools are AppImages themselves, and the runner has no FUSE 2.
-          APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: |
-          args=(--target "$TARGET")
-          if [ -n "$SIGNING_CONFIG" ]; then args+=(--config "$SIGNING_CONFIG"); fi
-          pnpm tauri build "${args[@]}" -- --locked
-      - name: Reject manifest or lock drift
-        shell: bash
-        run: git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml src-tauri/Cargo.toml src-tauri/Cargo.lock
-
-      # SoluxHub installs this package. It holds the finished app and nothing else.
-      - name: Pack the app for SoluxHub
-        if: runner.os == 'macOS'
-        env:
-          TARGET: ${{ matrix.target }}
-          PACKAGE: Support-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.app.tar.gz
-        run: |
-          mkdir -p release
-          # Without this variable tar adds hidden ._ files, which SoluxHub refuses.
-          COPYFILE_DISABLE=1 tar -czf "release/$PACKAGE" -C "src-tauri/target/$TARGET/release/bundle/macos" Support.app
-      - name: Collect bundles
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          shopt -s nullglob
-          bundle="src-tauri/target/$TARGET/release/bundle"
-          files=("$bundle"/dmg/*.dmg "$bundle"/msi/*.msi "$bundle"/nsis/*.exe "$bundle"/deb/*.deb \
-            "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "::error::$bundle holds no installers."
-            exit 1
-          fi
-          mkdir -p release
-          cp -- "${files[@]}" release/
-          ls -l release
+          MACOS_PLAN: ${{ needs.prepare.outputs.macos }}
+          WINDOWS_PLAN: ${{ needs.prepare.outputs.windows }}
+        run: node scripts/release.mjs try "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bundle-${{ matrix.target }}
-          path: release/
+          name: package-${{ matrix.target }}
+          path: src-tauri/target/release-files/
           if-no-files-found: error
-          retention-days: 14
-          # Installers are compressed already.
+          retention-days: 5
+          overwrite: true
+          # The files are compressed already.
           compression-level: 0
 
-  # Signs every file in every run, also the ones that carry Apple's or Windows' signature.
-  cosign:
-    name: Sign with cosign
+  linux-distributions:
+    name: Start ${{ matrix.target }} on Debian, Fedora and AlmaLinux
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64, runner: ubuntu-24.04 }
+          - { target: linux-aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: src-tauri/target/release-files
+      - name: Show the window in each distribution
+        run: node scripts/release.mjs containers "$TARGET"
+
+  windows-arm64:
+    name: Install and start windows-arm64
+    needs: [prepare, build]
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    env:
+      TARGET: windows-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-windows-arm64
+          path: src-tauri/target/release-files
+      - name: Start the finished installer
+        env:
+          WINDOWS_PLAN: ${{ needs.prepare.outputs.windows }}
+        run: node scripts/release.mjs try "$TARGET"
+
+  # The last job with code of this repository. It has no secret and may write nothing.
+  collect:
+    name: Check that every file is there
+    needs: [prepare, build, linux-distributions, windows-arm64]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # A separate job keeps the OIDC token away from dependency build scripts. It runs no repository code.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: files
+          merge-multiple: true
+      - name: Compare the files with the release and write SHA256SUMS
+        run: node scripts/release.mjs collect files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: collected
+          path: files/
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+          compression-level: 0
+
+  # Checks out nothing and runs nothing from the repository, because this job can sign in its name.
+  sign:
+    name: Sign every file with Sigstore
+    needs: collect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
-      id-token: write # Keyless signing with a Sigstore certificate for this workflow
+      id-token: write # A Sigstore certificate for this workflow, without a key
+      attestations: write # The GitHub attestation
     steps:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: bundle-*
+          name: collected
           path: files
-          merge-multiple: true
-      - name: Write checksums, then sign and verify every file
+      - name: Sign and verify every file
         working-directory: files
+        env:
+          ORIGINAL: ${{ github.repository == 'devsolux/support' }}
+          # Only a fork may sign with a key. SoluxHub does not accept such a signature.
+          COSIGN_PRIVATE_KEY: ${{ github.repository != 'devsolux/support' && secrets.COSIGN_PRIVATE_KEY || '' }}
+          COSIGN_PASSWORD: ${{ github.repository != 'devsolux/support' && secrets.COSIGN_PASSWORD || '' }}
         run: |
-          sha256sum -- * > ../SHA256SUMS
-          mv ../SHA256SUMS .
-          cat SHA256SUMS
-          mkdir ../signatures
-          cp SHA256SUMS ../signatures/
-          # Sigstore sometimes answers with a server error, so a failed signature is tried again.
+          sha256sum --check --strict SHA256SUMS
+          sed 's/^[0-9a-f]*  //' SHA256SUMS | LC_ALL=C sort > ../names
+          if [ "$(printf '%s\n' * | LC_ALL=C sort)" != "$( (cat ../names && echo SHA256SUMS) | LC_ALL=C sort)" ]; then
+            echo "::error::SHA256SUMS does not name exactly the files of this release."
+            exit 1
+          fi
+          echo SHA256SUMS >> ../names
+
+          # Sigstore sometimes answers with an error, so each file gets four tries.
           sign() {
-            local attempt
-            for attempt in 1 2 3 4; do
-              if cosign sign-blob --yes --bundle "$2" "$1"; then return 0; fi
-              echo "::warning::Attempt $attempt to sign $1 failed."
-              sleep $((attempt * 15))
+            local pause
+            for pause in 15 30 60 0; do
+              if cosign sign-blob --yes --bundle "$1.sigstore.json" "$1" && cosign verify-blob "$1" \
+                --bundle "$1.sigstore.json" \
+                --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com; then
+                return 0
+              fi
+              rm -f "$1.sigstore.json"
+              echo "::notice::Sigstore did not sign $1. Next try in $pause seconds, if one is left."
+              sleep "$pause"
             done
-            cosign sign-blob --yes --bundle "$2" "$1"
+            return 1
           }
-          for file in *; do
-            bundle="../signatures/$file.sigstore.json"
-            sign "$file" "$bundle"
-            cosign verify-blob --bundle "$bundle" \
-              --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
-          done
+
+          keyless=true
+          while read -r file; do
+            if ! sign "$file"; then
+              keyless=false
+              break
+            fi
+            # SoluxHub reads at most 64 KiB and only this format.
+            if [ "$(wc -c < "$file.sigstore.json")" -gt 65536 ] ||
+              ! jq -e '.mediaType == "application/vnd.dev.sigstore.bundle.v0.3+json"' "$file.sigstore.json"; then
+              echo "::error::The Sigstore bundle of $file is larger than 64 KiB or has another format than v0.3."
+              exit 1
+            fi
+          done < ../names
+          if [ "$keyless" = true ]; then exit 0; fi
+
+          if [ "$ORIGINAL" = true ]; then
+            echo "::error::Sigstore did not sign every file. SoluxHub would never offer this release. Start this job again."
+            exit 1
+          fi
+          rm -f -- *.sigstore.json
+          if [ -z "$COSIGN_PRIVATE_KEY" ]; then
+            echo "::warning::This fork cannot sign with Sigstore and has no COSIGN_PRIVATE_KEY. Only SHA256SUMS describes the files."
+            exit 0
+          fi
+          echo "::warning::This fork signs with its own key. SoluxHub does not accept these files."
+          cosign public-key --key env://COSIGN_PRIVATE_KEY > ../cosign.pub
+          # A configuration without services. Sigstore may be the part that does not answer.
+          cosign signing-config create --out ../no-services.json
+          while read -r file; do
+            cosign sign-blob --yes --key env://COSIGN_PRIVATE_KEY --signing-config ../no-services.json \
+              --bundle "$file.cosign.bundle" "$file"
+            cosign verify-blob --key ../cosign.pub --rekor-threshold=0 --bundle "$file.cosign.bundle" "$file"
+          done < ../names
+      # An addition to Sigstore, never its replacement, so a failure does not stop the release.
+      - name: Create the GitHub attestation
+        id: attest
+        if: ${{ !github.event.repository.private }}
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: files/SHA256SUMS
+      - name: Say that there is no attestation
+        if: steps.attest.outcome != 'success'
+        run: echo "::notice::GitHub made no attestation. The Sigstore signatures do not depend on it."
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signatures
-          path: signatures/
+          name: release
+          path: files/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5
+          overwrite: true
+          compression-level: 0
 
-  release:
-    name: Draft the GitHub release
-    if: needs.prepare.outputs.release == 'true'
-    needs: [prepare, build, cosign]
+  # Checks out nothing and runs nothing from the repository, because this job can change releases.
+  publish:
+    name: Publish the release
+    # A manual run can select a tag as well, so the ref alone is not enough.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: sign
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
-      contents: write # Create the draft release and upload its assets
+      contents: write # Create, fill and publish the release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: bundle-*
-          path: release
-          merge-multiple: true
+          name: release
+          path: files
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: signatures
-          path: release
-      # SoluxHub offers a version only with its package and a Sigstore bundle, so an incomplete set never becomes a draft.
-      - name: Require every file and its bundle
-        working-directory: release
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          sha256sum --check --strict SHA256SUMS
-          for package in "Support-$VERSION-macos-arm64.app.tar.gz" "Support-$VERSION-macos-x64.app.tar.gz"; do
-            if ! grep -Fq "  $package" SHA256SUMS; then
-              echo "::error::$package is missing."
-              exit 1
-            fi
-          done
-          for file in *; do
-            if [[ "$file" != *.sigstore.json && ! -s "$file.sigstore.json" ]]; then
-              echo "::error::$file has no Sigstore bundle."
-              exit 1
-            fi
-          done
-      # A published release is never changed. A draft from an earlier attempt gets the new assets.
-      - name: Create or update the draft
+          name: notes
+          path: notes
+      - name: Upload a draft, compare it, then publish it in one step
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
-          case "$draft" in
-            missing)
-              gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-                --title "Support $VERSION" --generate-notes
-              ;;
-            true) gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber ;;
-            *)
-              echo "::error::Release $TAG is already published, so its assets stay as they are."
-              exit 1
-              ;;
-          esac
+          stop() {
+            echo "::error::$1"
+            exit 1
+          }
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          version=${TAG#v}
+          (cd files && sha256sum --check --strict SHA256SUMS)
+
+          # Prints the number of each release of this tag: state is true for a draft and false for a published one.
+          of_tag() {
+            gh api --paginate "$releases?per_page=100" \
+              --jq ".[] | select(.draft == $1) | [.id, .tag_name] | @tsv" |
+              awk -F '\t' -v tag="$TAG" '$2 == tag { print $1 }'
+          }
+          if [ -n "$(of_tag false)" ]; then stop "$TAG is already published. Use the next higher version."; fi
+          for draft in $(of_tag true); do gh api --method DELETE "$releases/$draft"; done
+
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Support $version" \
+            --notes-file notes/notes.md
+          id=$(of_tag true)
+          if ! [[ "$id" =~ ^[0-9]+$ ]]; then stop "Exactly one draft of $TAG was expected."; fi
+          gh release upload "$TAG" files/* --repo "$GITHUB_REPOSITORY" ||
+            stop "An upload failed. The draft stays a draft. Start this job again."
+
+          for file in files/*; do
+            hash=$(sha256sum "$file")
+            printf '%s\t%d\tsha256:%s\n' "${file#files/}" "$(wc -c < "$file")" "${hash%% *}"
+          done | LC_ALL=C sort > local.tsv
+          gh api --paginate "$releases/$id/assets?per_page=100" --jq '.[] | [.name, .size, .digest] | @tsv' |
+            LC_ALL=C sort > uploaded.tsv
+          diff local.tsv uploaded.tsv || stop "The uploaded files differ from the signed ones. The draft stays a draft."
+
+          # Another tag may have been faster.
+          highest=$(gh api --paginate "$releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' |
+            { grep -E '^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' || test $? = 1; } |
+            { cat; echo "$TAG"; } | sort -V | tail -n 1)
+          if [ "$highest" != "$TAG" ]; then
+            stop "$highest was published in the meantime. The draft of $TAG stays, and nothing was deleted."
+          fi
+          gh api --method PATCH "$releases/$id" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url

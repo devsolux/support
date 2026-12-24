@@ -11,12 +11,20 @@ const pkg = JSON.parse(await read('package.json'));
 const config = JSON.parse(await read('src-tauri/tauri.conf.json'));
 const cargo = await read('src-tauri/Cargo.toml');
 assert.equal(pkg.name, 'support');
-assert.equal(pkg.version, '1.0.0');
+// package.json is the source of the version. scripts/check-lockfiles.mjs compares Cargo.lock with it.
+assert.match(pkg.version, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/, 'The version needs three numbers, such as 1.2.3.');
 assert.equal(config.productName, 'Support');
 assert.equal(config.version, pkg.version);
 assert.equal(config.identifier, 'com.support.desktop');
 assert.match(cargo, /name\s*=\s*"support"/);
-assert.match(cargo, /version\s*=\s*"1\.0\.0"/);
+assert.equal(/^\[package\]\r?\n(?:[^[].*\r?\n)*?version = "([^"]+)"/m.exec(cargo)?.[1], pkg.version);
+// SoluxHub installs exactly these packages, and only its key in the registry tells it what is installed on Windows.
+assert.deepEqual(config.bundle.targets, ['app', 'appimage', 'nsis']);
+assert.equal(config.bundle.windows.nsis.installMode, 'currentUser');
+const hooks = await read(`src-tauri/${config.bundle.windows.nsis.installerHooks}`);
+for (const part of ['"Version" "${VERSION}"', '"Program" "$INSTDIR\\${MAINBINARYNAME}.exe"', 'DeleteRegKey HKCU'])
+  assert.ok(hooks.includes(part), `The installer hooks miss ${part}.`);
+assert.ok(config.app.enableGTKAppId, 'The Linux window must report the app ID.');
 assert.match(cargo, /^ai\s*=\s*"=\d+\.\d+\.\d+"/m);
 assert.equal(pkg.scripts.dev, 'vite');
 assert.equal(config.build.beforeDevCommand, 'pnpm dev');
@@ -118,6 +126,7 @@ for (const key of [
 assert.ok(!/HttpServer|axum::Router|actix_web::/.test(native), 'No application API server is allowed.');
 assert.equal((await read('.nvmrc')).trim(), (await read('.node-version')).trim(), 'Node pins must match.');
 // GitHub Actions is for releases only. Every check, test, and scan runs locally, so a hosted run costs nothing by default.
+const runners = ['ubuntu-24.04', 'ubuntu-24.04-arm', 'macos-26', 'macos-26-intel', 'windows-2025', 'windows-11-arm'];
 const workflowDirectory = join(root, '.github/workflows');
 const workflows = existsSync(workflowDirectory)
   ? (await readdir(workflowDirectory)).filter((name) => /\.ya?ml$/.test(name))
@@ -143,7 +152,29 @@ for (const name of workflows) {
     );
   }
   assert.deepEqual(workflow.permissions, { contents: 'read' }, `${name} needs top-level permissions: contents: read.`);
-  assert.ok(workflow.concurrency, `${name} needs a concurrency group.`);
+  assert.equal(workflow.concurrency?.['cancel-in-progress'], false, `${name} needs a group that cancels nothing.`);
+  assert.equal(workflow.defaults?.run?.shell, 'bash', `${name} must run its steps with bash and pipefail.`);
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    const place = `${name}, job ${id}`;
+    const matrix = job.strategy?.matrix?.include ?? [{ runner: job['runs-on'] }];
+    for (const { runner } of matrix) assert.ok(runners.includes(runner), `${place} uses the runner ${runner}.`);
+    assert.ok(job['timeout-minutes'], `${place} needs timeout-minutes.`);
+    const allowed = { sign: ['attestations', 'id-token'], publish: ['contents'] }[id] ?? [];
+    const writes = Object.entries(job.permissions ?? {}).filter(([, access]) => access === 'write');
+    assert.deepEqual(writes.map(([scope]) => scope).sort(), allowed, `${place} may write only ${allowed.join(', ')}.`);
+    for (const step of job.steps) {
+      const action = step.uses?.split('@')[0] ?? '';
+      if (action === 'actions/checkout') {
+        assert.ok(!allowed.length, `${place} must not check out the repository.`);
+        assert.equal(step.with?.['persist-credentials'], false, `${place} must not keep the token after checkout.`);
+      }
+      if (action === 'actions/upload-artifact') {
+        assert.equal(step.with['if-no-files-found'], 'error', `${place} must fail without files to upload.`);
+        assert.ok(step.with['retention-days'] <= 5, `${place} keeps its files too long.`);
+      }
+      assert.ok(!/\$\{\{/.test(step.run ?? ''), `${place} must pass values to scripts through env.`);
+    }
+  }
   for (const [, action] of source.matchAll(/^\s*(?:-\s*)?uses:\s*['"]?([^\s'"#]+)/gm))
     assert.ok(
       action.startsWith('./') || /@[0-9a-f]{40}$/.test(action),

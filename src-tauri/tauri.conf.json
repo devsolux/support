@@ -31,7 +31,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["app", "appimage", "nsis"],
     "category": "Productivity",
     "publisher": "DevSolux",
     "copyright": "Copyright (c) DevSolux (www.devsolux.com)",
@@ -43,6 +43,12 @@
       "minimumSystemVersion": "13.0",
       "entitlements": "entitlements.plist",
       "infoPlist": "Info.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
+      }
     }
   }
 }
