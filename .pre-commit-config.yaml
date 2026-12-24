@@ -1,13 +1,13 @@
-# Local Git gates in place of hosted CI. Install them with make hooks.
+# Seconds before a commit, nothing before a push. make setup installs the hook. The full checks run once, before a release.
 # Every hook runs an installed tool, so nothing is downloaded; make doctor lists any that are missing.
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
       - id: gitleaks
         name: gitleaks (staged changes)
-        entry: gitleaks git --pre-commit --staged --redact --no-banner --verbose
+        entry: gitleaks git --pre-commit --staged --redact --no-banner .
         language: system
         pass_filenames: false
       - id: prettier
@@ -31,11 +31,9 @@ repos:
         entry: node scripts/check-project.mjs
         language: system
         pass_filenames: false
-      # Pre-push checks the working tree, so commit or stash anything that is not being pushed.
-      - id: local-ci
-        name: Checks, tests, and security scans
-        entry: node scripts/tasks.mjs pre-push
+      - id: workflows
+        name: Workflows (actionlint and zizmor, offline)
+        entry: node scripts/tasks.mjs lint-workflows
         language: system
+        files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
-        always_run: true
-        stages: [pre-push]

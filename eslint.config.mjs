@@ -47,4 +47,6 @@ export default [
     },
     rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
   },
+  // The WebView makes no request. Only the release tool downloads its pinned build tools.
+  { files: ['scripts/release/**'], languageOptions: { globals: { fetch: 'readonly' } } },
 ];

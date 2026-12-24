@@ -1,2 +1,10 @@
 engineStrict: true
 verifyDepsBeforeRun: error
+# Accepted findings of make audit. Next review: 2027-03-24, or as soon as js-beautify accepts glob 14.0.6 and editorconfig 4.
+audit:
+  ignore:
+    # glob and minimatch below @vue/test-utils > js-beautify. Both parse patterns that only our own component tests
+    # write, never ship, and have no fixed version that js-beautify 2.0.3 allows.
+    - GHSA-g3hv-75wg-m249
+    - GHSA-qxr8-q827-836c
+    - GHSA-c859-jr93-m5j4

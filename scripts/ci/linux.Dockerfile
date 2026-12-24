@@ -1,6 +1,7 @@
-# Toolchain for make ci-linux. scripts/tasks.mjs passes every version from the repository pins,
+# Toolchain for make ci-linux and make package-linux. scripts/tasks.mjs passes every version from the repository pins,
 # and the container receives a copy of the source tree at run time, so nothing here needs editing on a bump.
-FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+# The official image, from a registry without a pull limit.
+FROM public.ecr.aws/docker/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ARG NODE_VERSION
 ARG PNPM_VERSION
@@ -10,10 +11,10 @@ ARG PLAYWRIGHT_VERSION
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
+# The release workflow installs the same list on its Linux runners.
+COPY linux-packages.txt /tmp/
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends build-essential ca-certificates clang cmake curl libasound2-dev \
-    libayatana-appindicator3-dev libclang-dev libdbus-1-dev libgtk-3-dev librsvg2-dev libssl-dev \
-    libwebkit2gtk-4.1-dev make patchelf pkg-config xz-utils \
+  && xargs -a /tmp/linux-packages.txt apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp/node

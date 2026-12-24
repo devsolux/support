@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { checkNodeVersion } from './check-node.mjs';
+import { readyForTag } from './release/version.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -34,9 +35,11 @@ const localTools = {
   actionlint: 'brew install actionlint',
   zizmor: 'brew install zizmor',
   'cargo-audit': 'cargo install cargo-audit --locked',
+  gh: 'brew install gh, then gh auth login',
   docker: 'install Docker Desktop and start it',
   'pre-commit': 'brew install pre-commit',
 };
+const workflowFolder = '.github/workflows';
 
 function probe(command, args, env = process.env) {
   return spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 15_000, shell: windows, env });
@@ -274,36 +277,83 @@ function requireTool(tool) {
   if (probe(tool, ['--version']).status !== 0) throw new Error(`Missing ${tool}: ${localTools[tool]}.`);
 }
 
-const trivy = (scanners, ...options) =>
-  run('trivy', ['fs', '--quiet', '--scanners', scanners, '--skip-dirs', generated.join(','), ...options, '.']);
+const trivy = (scanners, severity) =>
+  run('trivy', [
+    ...['fs', '--quiet', '--scanners', scanners, '--severity', severity, '--exit-code', '1'],
+    // Trivy also reads folders that Git ignores.
+    ...['--skip-dirs', generated.join(','), '.'],
+  ]);
 
-async function lintWorkflows() {
-  const directory = join(root, '.github/workflows');
-  const files = existsSync(directory) ? readdirSync(directory).filter((name) => /\.ya?ml$/.test(name)) : [];
-  if (!files.length) {
+function workflows() {
+  const directory = join(root, workflowFolder);
+  return existsSync(directory) ? readdirSync(directory).filter((name) => /\.ya?ml$/.test(name)) : [];
+}
+
+// The commit hook asks for the offline checks, so it needs no network. actionlint alone finds the workflows by itself.
+async function lintWorkflows(...options) {
+  if (!workflows().length) {
     console.log('No GitHub workflows to lint.');
     return;
   }
   requireTool('actionlint');
   requireTool('zizmor');
   await run('actionlint', []);
-  await run('zizmor', ['--no-progress', '.github/workflows']);
+  await run('zizmor', [...options, '--no-progress', workflowFolder]);
 }
 
 async function security() {
   requireTool('gitleaks');
   requireTool('trivy');
-  // Every commit, like gitleaks detect. The pre-commit hook covers staged changes before they become one.
-  await run('gitleaks', ['git', '--redact', '--no-banner', '--verbose', '.']);
-  // Trivy skips pnpm development dependencies, so this gates what ships. Development tooling, unfixed
-  // advisories, and lower severities belong to make audit; they would otherwise block every push.
-  await trivy('vuln,secret,misconfig', '--severity', 'HIGH,CRITICAL', '--ignore-unfixed', '--exit-code', '1');
+  // The whole history. The pre-commit hook covers staged changes before they become part of it.
+  await run('gitleaks', ['git', '--redact', '--no-banner', '.']);
+  await trivy('vuln,misconfig', 'HIGH,CRITICAL');
   await lintWorkflows();
 }
 
+// Runs a command whose exit code only says that something is outdated.
+function report(command, args, accepted = [0]) {
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 300_000, shell: windows });
+  if (!accepted.includes(result.status))
+    throw new Error(`${command} ${args.join(' ')} failed: ${result.stderr || result.error?.message || result.stdout}`);
+  return result;
+}
+
+function outdatedPackages() {
+  const { stdout } = report('pnpm', ['outdated', '--format', 'json'], [0, 1]);
+  const packages = Object.entries(JSON.parse(stdout || '{}'));
+  for (const [name, { current, latest }] of packages) console.log(`npm: ${name} ${current}, latest ${latest}`);
+  if (!packages.length) console.log('npm: every direct dependency is current.');
+}
+
+function outdatedCrates() {
+  const { stderr } = report('cargo', ['update', '--dry-run', '--verbose', ...manifest]);
+  const crates = stderr.split('\n').filter((line) => /^\s*(?:Updating \S+ v|Unchanged .*available)/.test(line));
+  for (const line of crates) console.log(`cargo: ${line.trim()}`);
+  if (!crates.length) console.log('cargo: every crate is current.');
+}
+
+function outdatedActions() {
+  const actions = new Map();
+  for (const name of workflows())
+    for (const [, action, version] of readFileSync(join(root, workflowFolder, name), 'utf8').matchAll(
+      /uses:\s*([\w.-]+\/[\w.-]+)(?:\/[\w./-]+)?@[0-9a-f]{40} # (v\S+)/g,
+    ))
+      actions.set(action, version);
+  if (!actions.size) return;
+  requireTool('gh');
+  for (const [action, version] of actions) {
+    const latest = report('gh', ['api', `repos/${action}/releases/latest`, '--jq', '.tag_name']).stdout.trim();
+    console.log(`action: ${action} ${version}${latest === version ? ' is current' : `, latest ${latest}`}`);
+  }
+}
+
+// Known vulnerabilities fail. Outdated versions are only listed, because an update is a deliberate step of its own.
 async function audit() {
+  for (const tool of ['trivy', 'cargo-audit']) requireTool(tool);
+  await prepare();
   const failed = [];
   const step = async (label, action) => {
+    console.log(`\n${label}`);
     try {
       await action();
     } catch (error) {
@@ -311,13 +361,12 @@ async function audit() {
       failed.push(label);
     }
   };
-  await step('security', security);
-  await step('trivy', () => trivy('vuln'));
-  await step('pnpm audit', () => run('pnpm', ['audit']));
-  await step('cargo audit', () => {
-    requireTool('cargo-audit');
-    return run('cargo', ['audit', '--file', 'src-tauri/Cargo.lock']);
-  });
+  await step('Trivy advisories', () => trivy('vuln', 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'));
+  await step('pnpm advisories', () => run('pnpm', ['audit']));
+  await step('cargo advisories', () => run('cargo', ['audit', '--file', 'src-tauri/Cargo.lock']));
+  await step('Outdated npm packages', outdatedPackages);
+  await step('Outdated crates', outdatedCrates);
+  await step('Outdated actions', outdatedActions);
   if (failed.length) throw new Error(`Audit needs review: ${failed.join(', ')}.`);
 }
 
@@ -364,7 +413,7 @@ async function gate(task) {
       await pnpm('desktop:build');
       break;
     case 'package':
-      await pnpm('desktop:package');
+      await run(process.execPath, ['scripts/release.mjs', 'package']);
       break;
     default:
       throw new Error(`Unknown task: ${task}`);
@@ -380,7 +429,8 @@ function lockedPlaywright() {
   return version;
 }
 
-async function linuxCi(platform) {
+// The image that make ci-linux and make package-linux work in, built for one architecture.
+async function linuxImage(platform) {
   requireTool('docker');
   const arch = (platform || `linux/${process.arch === 'x64' ? 'amd64' : process.arch}`).replace(/^linux\//, '');
   if (!['arm64', 'amd64'].includes(arch)) throw new Error(`Use linux/arm64 or linux/amd64, not ${platform}.`);
@@ -393,43 +443,112 @@ async function linuxCi(platform) {
   };
   const buildArgs = Object.entries(pins).flatMap(([name, value]) => ['--build-arg', `${name}=${value}`]);
   await run('docker', [
-    'build',
-    '--platform',
-    `linux/${arch}`,
-    '--tag',
-    image,
-    ...buildArgs,
-    '--file',
-    'scripts/ci/linux.Dockerfile',
-    'scripts/ci',
+    ...['build', '--platform', `linux/${arch}`, '--tag', image, ...buildArgs],
+    ...['--file', 'scripts/ci/linux.Dockerfile', 'scripts/ci'],
   ]);
-  // The container works on a copy: host node_modules hold macOS binaries, and the source mount stays read only.
+  return { arch, image, start: ['run', '--rm', '--platform', `linux/${arch}`] };
+}
+
+// The container works on a copy: host node_modules hold macOS binaries, and the source mount stays read only.
+async function inLinux(platform, command, mounts = []) {
+  const { arch, image, start } = await linuxImage(platform);
   const excludes = [...generated, '.git'].map((path) => `--exclude=./${path}`).join(' ');
-  const script = `tar -C /src ${excludes} -cf - . | tar -C /work -xf - && exec node scripts/tasks.mjs ci`;
+  // The Docker machine often has little memory and shares it. A compiler that gets none left is killed without a word.
+  const jobs = `$(awk -v most="$(nproc)" '/^MemAvailable/ { n = int($2 / 2097152); print (n < 1 ? 1 : n > most ? most : n) }' /proc/meminfo)`;
+  const script = `tar -C /src ${excludes} -cf - . | tar -C /work -xf - && export CARGO_BUILD_JOBS=${jobs} && ${command}`;
   const volumes = [
     `${root}:/src:ro`,
     `support-ci-cargo-${arch}:/home/ci/.cargo/registry`,
     `support-ci-pnpm-${arch}:/home/ci/.local/share/pnpm`,
     `support-ci-target-${arch}:/work/src-tauri/target`,
+    ...mounts,
   ].flatMap((volume) => ['--volume', volume]);
-  await run('docker', [
-    'run',
-    '--rm',
-    '--platform',
-    `linux/${arch}`,
-    '--shm-size=1g',
-    ...volumes,
-    image,
-    'bash',
-    '-o',
-    'pipefail',
-    '-c',
-    script,
-  ]);
+  await run('docker', [...start, '--shm-size=1g', ...volumes, image, 'bash', '-o', 'pipefail', '-c', script]);
+  return arch;
+}
+
+async function startLinuxImage() {
+  const { image, start } = await linuxImage();
+  await run('docker', [...start, image, 'bash', '-euc', 'node --version && pnpm --version && cargo --version']);
+}
+
+// Builds the AppImage natively in the container and starts it on the distributions of the release workflow.
+async function packageLinux(platform) {
+  const files = join(root, 'src-tauri/target/release-files');
+  mkdirSync(files, { recursive: true });
+  const command = 'node scripts/tasks.mjs package && cp src-tauri/target/release-files/*.AppImage /files/';
+  const arch = await inLinux(platform, command, [`${files}:/files`]);
+  const target = { arm64: 'linux-aarch64', amd64: 'linux-x86_64' }[arch];
+  await run(process.execPath, ['scripts/release.mjs', 'containers', target]);
+}
+
+const gates = ['format-check', 'check', 'lint', 'test', 'test-sip', 'test-ui', 'build'];
+
+async function allGates() {
+  await prepare();
+  const before = fingerprints();
+  for (const step of gates) await gate(step);
+  // A local tree can hold deliberate edits, so this compares contents instead of asking Git.
+  const after = fingerprints();
+  const changed = reviewed.filter((_, index) => after[index] !== before[index]);
+  if (changed.length)
+    throw new Error(`A gate rewrote ${changed.join(', ')}. Restore it; dependency changes are a separate step.`);
+}
+
+async function ci() {
+  requireTool('docker');
+  await allGates();
+  await startLinuxImage();
+}
+
+const git = (...args) => {
+  const result = probe('git', args);
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim();
+};
+// Inside the Git folder, so the result of the check is never committed.
+const stampPath = () => join(root, git('rev-parse', '--git-path', 'release-check'));
+
+function requireCleanTree() {
+  const changes = git('status', '--porcelain');
+  if (changes) throw new Error(`Commit or remove these files first:\n${changes}`);
+}
+
+async function releaseCheck() {
+  for (const tool of Object.keys(localTools)) requireTool(tool);
+  requireCleanTree();
+  rmSync(stampPath(), { force: true });
+  const commit = git('rev-parse', 'HEAD');
+  // A wrong version or a missing changelog section is worth knowing before the long part.
+  readyForTag();
+  await ci();
+  await security();
+  await audit();
+  const version = readyForTag();
+  await pnpm('test:release');
+  requireCleanTree();
+  if (git('rev-parse', 'HEAD') !== commit) throw new Error('A new commit was made during the check. Run it again.');
+  writeFileSync(stampPath(), `${commit}\n`);
+  console.log(`Support ${version} passed every check for ${commit}. Next: make release-tag`);
+}
+
+function releaseTag() {
+  requireCleanTree();
+  const commit = git('rev-parse', 'HEAD');
+  const passed = existsSync(stampPath()) ? readFileSync(stampPath(), 'utf8').trim() : '';
+  if (passed !== commit) throw new Error(`make release-check has not passed for ${commit}.`);
+  if (git('branch', '--show-current') !== 'main') throw new Error('A release is tagged on main.');
+  const version = readyForTag();
+  const tag = `v${version}`;
+  git('tag', '--annotate', tag, '--message', `Support ${version}`);
+  console.log(`Created ${tag} for ${commit}. Nothing was pushed. To release it, push main and then only this tag:
+
+  git push origin main
+  git push origin ${tag}`);
 }
 
 async function hooks() {
-  for (const tool of ['pre-commit', 'gitleaks', 'trivy']) requireTool(tool);
+  for (const tool of ['pre-commit', 'gitleaks', 'actionlint', 'zizmor']) requireTool(tool);
   await run('pre-commit', ['install']);
 }
 
@@ -530,7 +649,7 @@ function clean() {
     rmSync(join(root, path), { recursive: true, force: true });
 }
 
-// clean, plus what make setup and make ci-linux installed for this checkout. The pnpm store, the Cargo registry,
+// clean, plus what make setup and the Linux container installed for this checkout. The pnpm store, the Cargo registry,
 // rustup toolchains, and Playwright browsers are shared with other projects, and Git hooks and the launchd job
 // have their own targets, so they stay.
 async function cleanAll() {
@@ -545,20 +664,28 @@ async function cleanAll() {
   const volumes = list('volume', 'ls', '--quiet', '--filter', 'name=support-ci-').filter((name) =>
     /^support-ci-(?:cargo|pnpm|target)-[a-z0-9]+$/.test(name),
   );
-  const images = list('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'support-ci-linux').filter((name) =>
-    /^support-ci-linux:[a-z0-9]+$/.test(name),
+  const found = ['support-ci-linux', 'support-start-*'].flatMap((name) =>
+    list('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', name),
   );
+  const ours = /^support-(?:ci-linux|start-(?:display|debian|fedora|rhel)):[a-z0-9]+$/;
+  const images = [...new Set(found)].filter((name) => ours.test(name));
   if (volumes.length) await run('docker', ['volume', 'rm', ...volumes]);
   if (images.length) await run('docker', ['image', 'rm', ...images]);
 }
 
 const standalone = {
   doctor,
+  ci,
+  'ci-gates': allGates,
+  'ci-linux': (platform) => inLinux(platform, 'exec node scripts/tasks.mjs ci-gates'),
   security,
   audit,
+  'release-check': releaseCheck,
+  'release-tag': releaseTag,
+  'package-linux': packageLinux,
   hooks,
   rustfmt,
-  'ci-linux': linuxCi,
+  'lint-workflows': () => lintWorkflows('--offline'),
   'dependency-candidates': dependencyCandidates,
   'audit-schedule': () => scheduleAudit(true),
   'audit-unschedule': () => scheduleAudit(false),
@@ -571,6 +698,7 @@ async function main(task, option) {
   await prepare(!['dev-web', 'test-ui'].includes(task));
   if (task === 'setup') {
     await cargo('fetch', '--locked');
+    await hooks();
     return;
   }
   if (task === 'dev' || task === 'dev-web') {
@@ -580,23 +708,6 @@ async function main(task, option) {
         'Frontend preview only. Native capabilities require make dev; no browser persistence or mock backend is provided.',
       );
     await pnpm(task === 'dev' ? 'desktop:dev' : 'dev');
-    return;
-  }
-  const gates = ['format-check', 'check', 'lint', 'test', 'test-sip', 'test-ui', 'build'];
-  if (task === 'pre-push') {
-    // The release build is slow and adds no test coverage; make ci still runs it.
-    for (const step of gates.filter((step) => step !== 'build')) await gate(step);
-    await security();
-    return;
-  }
-  if (task === 'verify' || task === 'ci') {
-    const before = fingerprints();
-    for (const step of gates) await gate(step);
-    // Hosted CI diffed a clean checkout. A local tree can hold deliberate edits, so compare contents instead.
-    const after = fingerprints();
-    const changed = reviewed.filter((_, index) => after[index] !== before[index]);
-    if (task === 'ci' && changed.length)
-      throw new Error(`A gate rewrote ${changed.join(', ')}. Restore it; dependency changes are a separate step.`);
     return;
   }
   await gate(task);

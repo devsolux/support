@@ -7,12 +7,14 @@ SHELL := /bin/sh
 endif
 .NOTPARALLEL:
 
-.PHONY: help doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci \
-	security audit audit-schedule audit-unschedule hooks dependency-candidates clean clean-all
+TASKS := doctor setup dev dev-web check lint format format-check test test-sip test-ui build package ci security audit \
+	release-check release-tag audit-schedule audit-unschedule hooks dependency-candidates clean clean-all
+
+.PHONY: help $(TASKS)
 help:
-	@printf '%s\n' 'Support 1.0.0 desktop development' \
+	@printf '%s\n' 'Support desktop development' \
 	  '  make doctor        Diagnose tools and native prerequisites (read only)' \
-	  '  make setup         Install/fetch dependencies from reviewed locks' \
+	  '  make setup         Install/fetch dependencies from reviewed locks and install the commit hook' \
 	  '  make dev           Prepare dependencies and launch the Tauri desktop app' \
 	  '  make dev-web       Frontend preview only; native capabilities unavailable' \
 	  '  make check         Source contracts, Vue types, and Rust compilation' \
@@ -23,30 +25,31 @@ help:
 	  '  make test-sip       Native SIP checks with deterministic local peers' \
 	  '  make test-ui       Component and browser interaction tests' \
 	  '  make build         Production frontend and native executable (no bundles)' \
-	  '  make package       Platform bundles (no publication)' \
-	  '  make verify        Formatting, check, lint, tests, UI, and build in order' \
-	  '  make ci            verify, then fail if a gate rewrote a manifest or lock' \
-	  '  make security      Secrets in history, fixable HIGH/CRITICAL advisories, workflow lint' \
-	  '  make audit         security plus advisory reports at every severity' \
-	  '  make ci-linux      make ci in a local Ubuntu 24.04 container; LINUX_PLATFORM=linux/amd64 for x86_64' \
-	  '  make hooks         Install the pre-commit (format, lint, secrets) and pre-push (tests, Trivy) hooks' \
+	  '  make package       Files of a release for this computer, tried but never published' \
+	  '  make package-linux  The Linux AppImage in a container, started on three distributions' \
+	  '  make hooks         Install the pre-commit hook (format, lint, secrets)' \
+	  'Only for a release, or when asked for by name:' \
+	  '  make ci            Formatting, check, lint, all tests, build, and the Linux container image' \
+	  '  make ci-linux      The same checks in that container; LINUX_PLATFORM=linux/amd64 for x86_64' \
+	  '  make security      Secrets in every commit, HIGH/CRITICAL advisories, workflow lint' \
+	  '  make audit         Advisories at every severity, and a list of outdated versions' \
+	  '  make release-check  ci, security, audit, version, changelog, and release script tests' \
+	  '  make release-tag   Create the tag for the commit that passed make release-check' \
+	  'Other:' \
 	  '  make dependency-candidates  Re-resolve both locks into dependency-candidates/ for review' \
 	  '  make audit-schedule  Run make audit every Monday at 09:00 through launchd (macOS)' \
 	  '  make audit-unschedule  Remove that launchd job' \
 	  '  make clean         Remove generated build and test output; locks, models, and app data stay' \
-	  '  make clean-all     clean, plus node_modules and the make ci-linux Docker image and volumes'
+	  '  make clean-all     clean, plus node_modules and the Docker images and volumes of the Linux commands'
 
-doctor setup dev dev-web check lint format format-check test test-sip test-ui build package verify ci security \
-	audit audit-schedule audit-unschedule hooks dependency-candidates clean clean-all:
+$(TASKS):
 	@node "scripts/tasks.mjs" "$@"
 
 # Empty means the host architecture, which Docker runs without emulation.
 LINUX_PLATFORM ?=
-.PHONY: ci-linux
-ci-linux:
+.PHONY: ci-linux package-linux
+ci-linux package-linux:
 	@node "scripts/tasks.mjs" "$@" "$(LINUX_PLATFORM)"
-
-VERSION ?= 1.0.0
 
 # -----------------------------------------------------------------------------
 # GitHub — CLI auth, local repo init, gh repo create, push (override as needed)
