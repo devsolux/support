@@ -82,7 +82,8 @@ export async function run(command, args, environment = {}, cwd = root) {
         try {
           process.kill(-child.pid, signal);
         } catch (error) {
-          if (error.code !== 'ESRCH') throw error;
+          // macOS answers EPERM instead of ESRCH while the last process of the group is only waiting to be collected.
+          if (!['ESRCH', 'EPERM'].includes(error.code)) throw error;
         }
       }
     };
