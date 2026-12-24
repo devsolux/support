@@ -92,13 +92,15 @@ Support enforces these safety limits. They are not performance qualification res
 
 ## Installation
 
-Each release attaches its installers, a `SHA256SUMS` file, and Sigstore bundles to its [GitHub release](https://github.com/devsolux/support/releases).
+On a Mac with Apple silicon, install Support with SoluxHub, the DevSolux launcher, which also installs its updates. Support has no updater of its own. On every other system, or without SoluxHub, download the installer from the [GitHub release](https://github.com/devsolux/support/releases), and do the same for a new version.
 
 | Platform                                   | Installers                  | Requirements                                                                                      |
 | ------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------- |
 | macOS 13 or later, Apple silicon and Intel | `.dmg`                      | An unlocked login keychain                                                                        |
 | Windows 10 or 11, x64                      | `.msi`, setup `.exe`        | WebView2, which the installer adds if it is missing                                               |
 | Linux x86_64                               | `.deb`, `.rpm`, `.AppImage` | glibc 2.39 or newer (Ubuntu 24.04 or later), and an unlocked Secret Service such as GNOME Keyring |
+
+Each release also has `Support-<version>-macos-arm64.app.tar.gz` and `Support-<version>-macos-x64.app.tar.gz`, the packages that SoluxHub installs, a `SHA256SUMS` file, and a Sigstore bundle for every file.
 
 Until platform signing is configured for a release:
 
@@ -220,15 +222,20 @@ make audit      # make security, then Trivy, pnpm audit, and cargo audit at ever
 
 ## Releases
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). The tag must match the `package.json` version and point to a commit on `main`. The workflow builds on `ubuntu-24.04`, `windows-2025`, `macos-26-intel`, and `macos-26` with the pinned Node, pnpm, and Rust versions and the reviewed locks, without caches. It then drafts a GitHub release with the installers, any cosign bundles, and `SHA256SUMS`. A person reviews and publishes the draft, and the workflow never changes a published release. A manual dispatch from a `v*` tag repeats that release; from a branch it builds and signs without drafting, if the `release` environment admits that branch. Linux builds on Ubuntu 24.04 on purpose, which keeps the glibc requirement low.
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). The tag must match the `package.json` version and point to a commit on `main`. The workflow builds on `ubuntu-24.04`, `windows-2025`, `macos-26-intel`, and `macos-26` with the pinned Node, pnpm, and Rust versions and the reviewed locks, without caches. It then drafts a GitHub release with the installers, the macOS packages for SoluxHub, `SHA256SUMS`, and a Sigstore bundle for every file. An incomplete set never becomes a draft. A person reviews and publishes the draft, and the workflow never changes a published release. A manual dispatch from a `v*` tag repeats that release; from a branch it builds and signs without drafting, if the `release` environment admits that branch. Linux builds on Ubuntu 24.04 on purpose, which keeps the glibc requirement low.
 
-Signing secrets belong in the `release` environment (**Settings → Environments**), restricted to `v*` tags so that no branch can read them. Each platform signs natively when its complete set of secrets is present, falls back to cosign when none of it is, and fails on a partial set:
+Cosign signs every file in every run and needs no secret. The signatures of Apple and Windows come on top. Their secrets belong in the `release` environment (**Settings → Environments**), restricted to `v*` tags so that no branch can read them. The first job chooses the signing, and half a set of secrets stops the run there:
 
-| Platform | Secrets for native signing                                                                                                                                                                                                                                                    | Without them                         |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| macOS    | `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, and for notarization either `APPLE_ID`, `APPLE_PASSWORD` (app-specific), `APPLE_TEAM_ID` or `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_P8` (the text of the `.p8` file) | Ad-hoc signed, not notarized, cosign |
-| Windows  | `WINDOWS_CERTIFICATE` (base64 `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The variable `WINDOWS_TIMESTAMP_URL` overrides the DigiCert timestamp server                                                                                                                        | Not signed, cosign                   |
-| Linux    | None                                                                                                                                                                                                                                                                          | Always cosign                        |
+| Platform | Secrets                                                                                                                                                   | Signature besides cosign                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| macOS    | `APPLE_CERTIFICATE` (Developer ID Application, base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (app-specific), `APPLE_TEAM_ID` | Developer ID with the hardened runtime, notarized, ticket stapled |
+| macOS    | Only `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD`                                                                                                 | Developer ID with the hardened runtime, not notarized             |
+| macOS    | No certificate, with or without the Apple ID                                                                                                              | Signed without a name (ad hoc), not notarized                     |
+| Windows  | `WINDOWS_CERTIFICATE` (base64 `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The variable `WINDOWS_TIMESTAMP_URL` overrides the DigiCert timestamp server    | Authenticode                                                      |
+| Windows  | None                                                                                                                                                      | None                                                              |
+| Linux    | None                                                                                                                                                      | None                                                              |
+
+The signing identity comes from the certificate, which must belong to the team `BJN7MCFNM8`. A certificate that does not import or that names another team fails the run instead of falling back.
 
 The Windows step imports a certificate exported with its private key. A certificate held on a hardware token or in a cloud signing service needs a Tauri `signCommand` instead.
 
@@ -237,11 +244,13 @@ The Windows step imports a certificate exported with its private key. A certific
 Cosign signs keylessly: a short-lived Sigstore certificate binds each file to this workflow and tag, and the certificate, including the repository, workflow path, and tag, is recorded in Sigstore's public Rekor transparency log.
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS
-cosign verify-blob Support_1.0.0_amd64.deb --bundle Support_1.0.0_amd64.deb.sigstore.json \
-  --certificate-identity https://github.com/devsolux/support/.github/workflows/release.yml@refs/tags/v1.0.0 \
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/devsolux/support/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing SHA256SUMS
 ```
+
+Every other file has its own bundle, `<file>.sigstore.json`, and verifies the same way. Release 1.0.0 has a bundle for each installer but none for its `SHA256SUMS`.
 
 A cosign signature proves where a file came from, but Gatekeeper and SmartScreen still warn about a bundle without platform signing.
 
@@ -294,7 +303,7 @@ Imports accept a JSON array of at most 100 rows and 256,000 UTF-8 bytes, with a 
 
 ## Limitations
 
-Support 1.0.0 does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, model training, an updater, or installer-signing credentials. It offers no outgoing calls and takes no autonomous business actions.
+Support 1.0.0 does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, model training, or installer-signing credentials. It offers no outgoing calls and takes no autonomous business actions.
 
 A production release is still blocked by the complete voice and media workflow, real carrier interoperability, cross-platform native smoke tests, security and load qualification, and signing and notarization credentials in the release environment. Treat this version as an implementation in progress, not a certified telephony product.
 

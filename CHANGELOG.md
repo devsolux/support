@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Each release has a package for SoluxHub, which installs and updates Support on the Mac: `Support-<version>-macos-arm64.app.tar.gz`, and `-x64` for Intel. Support has no updater of its own. On Windows and Linux, download the new version from the release page.
+
 ### Changed
 
+- Every release file and `SHA256SUMS` has a Sigstore bundle, also when Apple or Windows signed it.
+- The Mac app is signed with a Developer ID certificate and an Apple ID. With only the certificate it is signed but not notarized, and without one it is signed without a name. The App Store Connect key and `APPLE_SIGNING_IDENTITY` are no longer used.
 - The copyright notice reads `Copyright (c) DevSolux (www.devsolux.com)` in the license, the installers, and the macOS About panel.
 - Installers include the full MIT License text as `LICENSE` in the application's resource folder.
 - Updated to Tauri 2.13.1, vue-i18n 11.5.3, and current releases of the other dependencies. These include upstream fixes for tray and window-focus deadlocks and a security fix in the translation fallback chain.
