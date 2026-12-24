@@ -5,7 +5,7 @@ description: Upgrade, add, or remove dependencies and toolchains in Support, inc
 
 # Dependency and runtime standards
 
-Support is a greenfield 1.0.0 project. It tracks current releases and carries no legacy workarounds, polyfills, or compatibility shims. Read `AGENTS.md` first; this skill expands its dependency rules.
+Support is a greenfield project. It tracks current releases and carries no legacy workarounds, polyfills, or compatibility shims. Read `AGENTS.md` first; this skill expands its dependency rules.
 
 ## Baselines
 
@@ -16,7 +16,7 @@ Support is a greenfield 1.0.0 project. It tracks current releases and carries no
 | pnpm    | `packageManager`; change it only to match the pnpm release in use, and update the lock environment with it | `package.json`, `pnpm-lock.yaml`                      |
 | Python  | None in the repository. If Python is added: `requires-python = ">=3.13"`, PEP 621 `pyproject.toml`, ranges | `pyproject.toml`                                      |
 
-`scripts/tasks.mjs` and `make ci-linux` read the Rust pin from `rust-toolchain.toml` and Node from `.node-version`. Change the pin there, never in the Dockerfile or the task runner. The project's own version stays `1.0.0` in every manifest.
+`scripts/tasks.mjs` and `make ci-linux` read the Rust pin from `rust-toolchain.toml` and Node from `.node-version`. Change the pin there, never in the Dockerfile or the task runner. The project's own version changes only for a release, as `docs/release.md` describes.
 
 Prefer what the platform already provides. Node 24 has `fetch`, `fs.rm`, `fs.glob`, `--env-file`, type stripping, and `node:test`, so packages such as `node-fetch`, `rimraf`, `glob`, `cross-env`, or `ts-node` do not belong in `package.json`. The WebView rules in `AGENTS.md` still apply: the frontend makes no network requests at all.
 
@@ -66,7 +66,7 @@ A dependency upgrade is its own commit. Make gates never write locks, so this is
 
    pnpm enforces a minimum release age. If the newest release is too young, use the newest one that passes; do not add a `minimumReleaseAgeExclude` entry just to get a fresher version.
 
-6. **Verify.** Run `make ci`, then `make security` and `make audit`. Review the lock diffs, and name any advisory that remains.
+6. **Verify.** Run `make check`, `make lint`, and `make test`, and `pnpm audit` or `cargo audit --file src-tauri/Cargo.lock` for the lock you changed. Review the lock diffs, and name any advisory that remains. The full set runs before a release, not here.
 
 ## Rust 1.100 practice
 
@@ -78,7 +78,7 @@ A dependency upgrade is its own commit. Make gates never write locks, so this is
 
 Record here any dependency that cannot move to its newest release, with the reason and what lifts the hold. Remove the entry when it lifts. Do not force a transitive version outside the range its parent declares (`pnpm.overrides`, `[patch]`) just to quiet an advisory; that is a compatibility shim.
 
-| Dependency                                                    | Held at        | Reason                                                                                                                                                                                                                                  | Lifts when                                                        |
-| ------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `typescript`                                                  | 6.x            | `typescript-eslint` 8.77.0 declares `typescript >=4.8.4 <6.1.0`                                                                                                                                                                         | `typescript-eslint` accepts TypeScript 7                          |
-| `glob`, `minimatch` (under `@vue/test-utils` → `js-beautify`) | 13.0.7, 10.2.6 | `js-beautify` 2.0.3, the newest release, declares `glob ^13.0.6` and `editorconfig ^3.0.2`. `make audit` reports GHSA-g3hv-75wg-m249, GHSA-qxr8-q827-836c, and GHSA-c859-jr93-m5j4 (moderate) in this test-only path, which never ships | `js-beautify` accepts `glob` 14.0.6 or newer and `editorconfig` 4 |
+| Dependency                                                    | Held at        | Reason                                                                                                                                                                                                                                                                | Lifts when                                                        |
+| ------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `typescript`                                                  | 6.x            | `typescript-eslint` 8.77.0 declares `typescript >=4.8.4 <6.1.0`                                                                                                                                                                                                       | `typescript-eslint` accepts TypeScript 7                          |
+| `glob`, `minimatch` (under `@vue/test-utils` → `js-beautify`) | 13.0.7, 10.2.6 | `js-beautify` 2.0.3, the newest release, declares `glob ^13.0.6` and `editorconfig ^3.0.2`. `pnpm-workspace.yaml` accepts GHSA-g3hv-75wg-m249, GHSA-qxr8-q827-836c, and GHSA-c859-jr93-m5j4 (moderate) until its review date, because this test-only path never ships | `js-beautify` accepts `glob` 14.0.6 or newer and `editorconfig` 4 |

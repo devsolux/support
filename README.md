@@ -2,12 +2,12 @@
 
 **Private desktop workspace for dictation, notes, reference documents, and reviewed text handoffs.**
 
-Version 1.0.0 · macOS, Windows, and Linux · Tauri 2, Rust, and Vue 3
+macOS, Windows, and Linux · Tauri 2, Rust, and Vue 3
 
 Support runs entirely on your computer. There is no Support account, sign-in, licensing service, application server, or Node sidecar. Rust owns storage and background work, and Vue renders the interface in the system WebView.
 
 > [!NOTE]
-> Dictation, notes, reference search, intakes, and SMTP handoffs are implemented and covered by automated tests. Telephony is limited to SIP signaling checks, and voice calls are blocked. Release builds are not yet signed with platform certificates, and cross-platform native smoke tests and security and load qualification are still outstanding. See [Limitations](#limitations).
+> Dictation, notes, reference search, intakes, and SMTP handoffs are implemented and covered by automated tests. Telephony is limited to SIP signaling checks, and voice calls are blocked. Security and load qualification is still outstanding. See [Limitations](#limitations).
 
 ## Contents
 
@@ -92,21 +92,19 @@ Support enforces these safety limits. They are not performance qualification res
 
 ## Installation
 
-On a Mac with Apple silicon, install Support with SoluxHub, the DevSolux launcher, which also installs its updates. Support has no updater of its own. On every other system, or without SoluxHub, download the installer from the [GitHub release](https://github.com/devsolux/support/releases), and do the same for a new version.
+Install Support with SoluxHub, the DevSolux launcher for macOS, Windows, and Linux, which also installs its updates. Support has no updater of its own. Without SoluxHub, download the file for your computer from the [latest release](https://github.com/devsolux/support/releases/latest), and do the same for a new version.
 
-| Platform                                   | Installers                  | Requirements                                                                                      |
-| ------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------- |
-| macOS 13 or later, Apple silicon and Intel | `.dmg`                      | An unlocked login keychain                                                                        |
-| Windows 10 or 11, x64                      | `.msi`, setup `.exe`        | WebView2, which the installer adds if it is missing                                               |
-| Linux x86_64                               | `.deb`, `.rpm`, `.AppImage` | glibc 2.39 or newer (Ubuntu 24.04 or later), and an unlocked Secret Service such as GNOME Keyring |
+| Platform                         | File                                                  | Requirements                                                                                                            |
+| -------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| macOS 13 or later, Apple silicon | `Support-<version>-macos-aarch64.dmg`                 | An unlocked login keychain                                                                                              |
+| macOS 13 or later, Intel         | `Support-<version>-macos-x86_64.dmg`                  | An unlocked login keychain                                                                                              |
+| Windows 10 or 11, Intel and AMD  | `Support-<version>-windows-x64.exe`                   | WebView2, which the installer adds if it is missing. No administrator rights                                            |
+| Windows 11, ARM                  | `Support-<version>-windows-arm64.exe`                 | The same                                                                                                                |
+| Linux, x86_64 and ARM            | `Support-<version>-linux-x86_64.AppImage`, `-aarch64` | glibc 2.39 or newer (such as Ubuntu 24.04, Debian 13, or RHEL 10), and an unlocked Secret Service such as GNOME Keyring |
 
-Each release also has `Support-<version>-macos-arm64.app.tar.gz` and `Support-<version>-macos-x64.app.tar.gz`, the packages that SoluxHub installs, a `SHA256SUMS` file, and a Sigstore bundle for every file.
+Release 1.0.0 still has older file names and formats. If you installed its `.msi` on Windows, uninstall that version first. Your notes and settings stay.
 
-Until platform signing is configured for a release:
-
-- macOS builds are ad-hoc signed and not notarized. After copying Support to Applications, clear the quarantine flag with `xattr -d com.apple.quarantine /Applications/Support.app`.
-- Windows SmartScreen warns about the unsigned installer.
-- Check every download against `SHA256SUMS` and its cosign bundle, as described in [Verifying a download](#verifying-a-download).
+Each release explains how its files are signed, how to open a downloaded copy for the first time, and how to check it with cosign. [docs/release.md](docs/release.md#verifying-a-download) has the same commands.
 
 ## First launch
 
@@ -132,7 +130,7 @@ Node is a development tool only; Support ships no Node runtime. Put the selected
 Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform:
 
 - **macOS 13 or later.** Xcode command-line tools (`xcode-select --install`), CMake (`brew install cmake`), and Clang with libclang from Xcode. Work from a logged-in desktop session with the login keychain unlocked.
-- **Ubuntu 24.04 or Debian.** `build-essential`, `cmake`, `clang`, `libclang-dev`, `pkg-config`, `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev`, `libasound2-dev`, `libdbus-1-dev`, `libssl-dev`, and `patchelf`. Running the app needs X11 or Wayland and an unlocked Secret Service on the session D-Bus.
+- **Ubuntu 24.04 or Debian.** The packages in [`scripts/ci/linux-packages.txt`](scripts/ci/linux-packages.txt). Running the app needs X11 or Wayland and an unlocked Secret Service on the session D-Bus.
 - **Windows.** Visual Studio Build Tools with Desktop development with C++, a Windows SDK, Rust's MSVC toolchain, CMake, LLVM with libclang, WebView2, Git for Windows, and GNU Make on `PATH`. Set `LIBCLANG_PATH` to the LLVM `bin` directory that contains `libclang.dll`. Open an **x64 Native Tools Command Prompt**, start Git Bash from it so that it inherits the MSVC environment, and run Make there with Git's `sh.exe`. WSL produces Linux binaries and does not cover Windows. This setup still needs qualification on a Windows workstation.
 
 ### Quick start
@@ -158,30 +156,31 @@ It uses the `support-isolated-workspace` folder in the system temporary director
 
 `make help` lists every target without needing Node or installed dependencies. Make runs these tasks one at a time, even with `-j`.
 
-| Target                              | Purpose                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `make doctor`                       | Diagnose tools and native prerequisites (read only)                                              |
-| `make setup`                        | Frozen JavaScript install and locked Cargo fetch                                                 |
-| `make dev` / `make dev-web`         | Desktop app with hot reload / frontend preview only                                              |
-| `make check`                        | Source contracts, lock and manifest validation, Vue types, and locked native compilation         |
-| `make lint`                         | ESLint and Clippy, with warnings as errors                                                       |
-| `make format` / `make format-check` | Apply or check Prettier and rustfmt                                                              |
-| `make test`                         | Domain and task-runner tests, and native tests other than telephony                              |
-| `make test-sip`                     | Native telephony tests against local synthetic SIP peers                                         |
-| `make test-ui`                      | Vitest component tests and Playwright Chromium interactions                                      |
-| `make build`                        | Production frontend and native executable, without bundling or signing                           |
-| `make package`                      | Platform bundles with locked resolution, never published                                         |
-| `make verify` / `make ci`           | Every gate in order, ending with the build; `ci` also fails if a gate rewrote a manifest or lock |
-| `make ci-linux`                     | `make ci` in an Ubuntu 24.04 container                                                           |
-| `make hooks`                        | Install the pre-commit and pre-push Git hooks                                                    |
-| `make security` / `make audit`      | Secret and advisory scans; see [Security scans](#security-scans)                                 |
-| `make dependency-candidates`        | Re-resolve both locks in a scratch copy for review                                               |
-| `make clean`                        | Remove generated build and test output; locks, models, backups, and app data stay                |
-| `make clean-all`                    | `make clean`, plus `node_modules` and the `make ci-linux` Docker image and volumes               |
+| Target                                    | Purpose                                                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `make doctor`                             | Diagnose tools and native prerequisites (read only)                                       |
+| `make setup`                              | Frozen JavaScript install, locked Cargo fetch, and the pre-commit hook                    |
+| `make dev` / `make dev-web`               | Desktop app with hot reload / frontend preview only                                       |
+| `make check`                              | Source contracts, lock and manifest validation, Vue types, and locked native compilation  |
+| `make lint`                               | ESLint and Clippy, with warnings as errors                                                |
+| `make format` / `make format-check`       | Apply or check Prettier and rustfmt                                                       |
+| `make test`                               | Domain and task-runner tests, and native tests other than telephony                       |
+| `make test-sip`                           | Native telephony tests against local synthetic SIP peers                                  |
+| `make test-ui`                            | Vitest component tests and Playwright Chromium interactions                               |
+| `make build`                              | Production frontend and native executable, without bundling or signing                    |
+| `make package`                            | The files of a release for this computer, tried but never published                       |
+| `make package-linux`                      | The Linux AppImage in a container, started on three distributions                         |
+| `make hooks`                              | Install the pre-commit hook                                                               |
+| `make ci` / `make ci-linux`               | Every check, test, and build / the same in an Ubuntu 24.04 container                      |
+| `make security` / `make audit`            | Secret and advisory scans / known advisories and outdated versions                        |
+| `make release-check` / `make release-tag` | The full check before a release / its tag; see [Releases](#releases)                      |
+| `make dependency-candidates`              | Re-resolve both locks in a scratch copy for review                                        |
+| `make clean`                              | Remove generated build and test output; locks, models, backups, and app data stay         |
+| `make clean-all`                          | `make clean`, plus `node_modules` and the Docker images and volumes of the Linux commands |
 
-On macOS, `make build` writes `dist/` and `src-tauri/target/release/support`, and `make package` adds the application and DMG under `src-tauri/target/release/bundle/`. Local bundles are unsigned; signing and notarization happen only in the release workflow.
+On macOS, `make build` writes `dist/` and `src-tauri/target/release/support`, and `make package` adds the application and its two release files under `src-tauri/target/release-files/`. Local files are signed without a name; the real signatures are made only in the release workflow.
 
-`make clean-all` leaves shared caches in place: the pnpm store, the Cargo registry, rustup toolchains, and Playwright browsers. It also keeps the Git hooks and the weekly audit job, which `make audit-unschedule` removes.
+`make clean-all` leaves shared caches in place: the pnpm store, the Cargo registry, rustup toolchains, and Playwright browsers. It also keeps the Git hook and the weekly audit job, which `make audit-unschedule` removes.
 
 ### Dependencies
 
@@ -193,66 +192,30 @@ Contributor and coding-agent rules live in [AGENTS.md](AGENTS.md).
 
 ## Quality gates
 
-Every check runs locally; GitHub runs only releases. Install the browser for Playwright once, then run the full gate:
+Every check runs locally; GitHub runs only releases.
 
-```sh
-pnpm exec playwright install chromium   # on Linux: pnpm exec playwright install --with-deps chromium
-make verify
-```
+- **While working**, run the formatter, the linter, and the tests of the part you changed.
+- **A commit** starts the pre-commit hook, which needs a few seconds and no network. It scans the staged changes for secrets, formats and lints the changed files, checks the source contracts, and checks a changed workflow. `make setup` installs it and needs pre-commit, gitleaks, actionlint, and zizmor (`brew install pre-commit gitleaks actionlint zizmor`). Never skip it with `--no-verify`: a secret that was pushed must be treated as stolen.
+- **A push** starts nothing.
+- **A release** runs the full set once, with `make release-check`, before its tag is created.
 
-- `make verify` runs formatting, checks, lint, all tests, and the production build in order. A missing browser or a failing gate is an error.
-- `make ci` runs `make verify`, then fails if any gate rewrote a manifest or lock.
-- `make ci-linux` runs `make ci` in an Ubuntu 24.04 Docker container with the pinned Node, pnpm, Rust, and Playwright versions. It works on a copy of the source tree and keeps the Cargo, pnpm, and build caches in `support-ci-*` volumes. On Apple silicon it runs natively as `linux/arm64`; `make ci-linux LINUX_PLATFORM=linux/amd64` emulates x86_64 and is much slower.
-- `make hooks` installs the Git hooks from `.pre-commit-config.yaml` and needs pre-commit, gitleaks, and trivy (`brew install pre-commit gitleaks trivy`). Before a commit they scan staged changes for secrets, apply Prettier and rustfmt, and run ESLint and the source contracts. Before a push they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree, and Playwright needs port 1420 free.
+The full set has three parts, which nobody needs for a commit or a push:
 
-Component and browser tests use synthetic IPC adapters that exist only in `tests/`. SMTP tests use a loopback-only synthetic peer, and SIP tests use local synthetic peers with isolated in-memory storage, so no test contacts a real mail server or carrier. Windows and Intel Macs have no local gate and need their own hardware.
+- `make ci` runs formatting, checks, lint, all tests, and the native build in order, fails if one of them rewrote a manifest or lock, and starts the container image once. Playwright needs its browser once (`pnpm exec playwright install chromium`, on Linux with `--with-deps`) and port 1420. `make ci-linux` runs the same checks in an Ubuntu 24.04 container on a copy of the source tree and keeps its caches in `support-ci-*` volumes. On Apple silicon it runs natively as `linux/arm64`; `make ci-linux LINUX_PLATFORM=linux/amd64` emulates x86_64 and is much slower.
+- `make security` scans every commit for secrets and fails on HIGH and CRITICAL advisories and misconfigurations. Trivy skips pnpm development dependencies.
+- `make audit` fails on a known vulnerability of any severity, also in development tooling, and lists outdated packages, crates, and actions.
 
-### Security scans
+[docs/release.md](docs/release.md#local-checks) lists what each command checks and the tools it needs.
 
-Scan results depend on advisory databases that change daily, so they run separately from the deterministic gates:
+Component and browser tests use synthetic IPC adapters that exist only in `tests/`. SMTP tests use a loopback-only synthetic peer, and SIP tests use local synthetic peers with isolated in-memory storage, so no test contacts a real mail server or carrier. Windows and Intel Macs have no local gate; the release workflow checks their finished files.
 
-```sh
-make security   # gitleaks over every commit, Trivy for fixable HIGH and CRITICAL advisories, workflow lint
-make audit      # make security, then Trivy, pnpm audit, and cargo audit at every severity
-```
+### Weekly audit
 
-`make security` fails on any secret and on fixable HIGH or CRITICAL advisories in shipped dependencies; Trivy skips pnpm development dependencies. `make audit` also covers development tooling, unfixed advisories, and RustSec warnings. Install the scanners with `brew install gitleaks trivy actionlint zizmor` and `cargo install cargo-audit --locked`; `make doctor` lists any that are missing.
-
-`make audit-schedule` installs a launchd agent (`~/Library/LaunchAgents/com.support.desktop.audit.plist`) that runs `make audit` every Monday at 09:00 with the `PATH` of the installing shell and appends the output to `~/Library/Logs/support-audit.log`. A missed run starts when the Mac wakes. `make audit-unschedule` removes it.
+Nothing runs on a schedule unless you ask for it. `make audit-schedule` installs a launchd agent (`~/Library/LaunchAgents/com.support.desktop.audit.plist`) that runs `make audit` every Monday at 09:00 with the `PATH` of the installing shell and appends the output to `~/Library/Logs/support-audit.log`. A missed run starts when the Mac wakes. `make audit-unschedule` removes it.
 
 ## Releases
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). The tag must match the `package.json` version and point to a commit on `main`. The workflow builds on `ubuntu-24.04`, `windows-2025`, `macos-26-intel`, and `macos-26` with the pinned Node, pnpm, and Rust versions and the reviewed locks, without caches. It then drafts a GitHub release with the installers, the macOS packages for SoluxHub, `SHA256SUMS`, and a Sigstore bundle for every file. An incomplete set never becomes a draft. A person reviews and publishes the draft, and the workflow never changes a published release. A manual dispatch from a `v*` tag repeats that release; from a branch it builds and signs without drafting, if the `release` environment admits that branch. Linux builds on Ubuntu 24.04 on purpose, which keeps the glibc requirement low.
-
-Cosign signs every file in every run and needs no secret. The signatures of Apple and Windows come on top. Their secrets belong in the `release` environment (**Settings → Environments**), restricted to `v*` tags so that no branch can read them. The first job chooses the signing, and half a set of secrets stops the run there:
-
-| Platform | Secrets                                                                                                                                                   | Signature besides cosign                                          |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| macOS    | `APPLE_CERTIFICATE` (Developer ID Application, base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (app-specific), `APPLE_TEAM_ID` | Developer ID with the hardened runtime, notarized, ticket stapled |
-| macOS    | Only `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD`                                                                                                 | Developer ID with the hardened runtime, not notarized             |
-| macOS    | No certificate, with or without the Apple ID                                                                                                              | Signed without a name (ad hoc), not notarized                     |
-| Windows  | `WINDOWS_CERTIFICATE` (base64 `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD`. The variable `WINDOWS_TIMESTAMP_URL` overrides the DigiCert timestamp server    | Authenticode                                                      |
-| Windows  | None                                                                                                                                                      | None                                                              |
-| Linux    | None                                                                                                                                                      | None                                                              |
-
-The signing identity comes from the certificate, which must belong to the team `BJN7MCFNM8`. A certificate that does not import or that names another team fails the run instead of falling back.
-
-The Windows step imports a certificate exported with its private key. A certificate held on a hardware token or in a cloud signing service needs a Tauri `signCommand` instead.
-
-### Verifying a download
-
-Cosign signs keylessly: a short-lived Sigstore certificate binds each file to this workflow and tag, and the certificate, including the repository, workflow path, and tag, is recorded in Sigstore's public Rekor transparency log.
-
-```sh
-cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/devsolux/support/.github/workflows/release.yml@refs/tags/v<version> \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-sha256sum --check --ignore-missing SHA256SUMS
-```
-
-Every other file has its own bundle, `<file>.sigstore.json`, and verifies the same way. Release 1.0.0 has a bundle for each installer but none for its `SHA256SUMS`.
-
-A cosign signature proves where a file came from, but Gatekeeper and SmartScreen still warn about a bundle without platform signing.
+A tag such as `v1.2.3` starts [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds, signs, checks, and publishes all files for macOS, Windows, and Linux in one step, or publishes nothing. [docs/release.md](docs/release.md) describes the steps, the files, the signatures, and the secrets.
 
 ## Telephony
 
@@ -299,13 +262,13 @@ Imports accept a JSON array of at most 100 rows and 256,000 UTF-8 bytes, with a 
 ]
 ```
 
-`make test-sip` runs the native telephony tests. `make test` excludes them, and `make verify` runs both without counting a test twice. They need loopback networking, not carrier credentials.
+`make test-sip` runs the native telephony tests. `make test` excludes them, and `make ci` runs both without counting a test twice. They need loopback networking, not carrier credentials.
 
 ## Limitations
 
-Support 1.0.0 does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, model training, or installer-signing credentials. It offers no outgoing calls and takes no autonomous business actions.
+Support 1.0.0 does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, or model training. It offers no outgoing calls and takes no autonomous business actions.
 
-A production release is still blocked by the complete voice and media workflow, real carrier interoperability, cross-platform native smoke tests, security and load qualification, and signing and notarization credentials in the release environment. Treat this version as an implementation in progress, not a certified telephony product.
+A certified telephony product still needs the complete voice and media workflow, real carrier interoperability, and security and load qualification. The Mac app and the Windows installer carry the signatures of Apple and Microsoft only after the signing credentials are in the release environment. Treat this version as an implementation in progress, not a certified telephony product.
 
 ## License
 

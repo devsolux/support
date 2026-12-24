@@ -93,7 +93,7 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 
 - macOS: `entitlements.plist` grants audio input and `Info.plist` holds the microphone purpose string. Update that string if microphone use changes. The minimum system is macOS 13.
 - The WebView differs by platform: WKWebView, WebView2, and WebKitGTK. Passing Playwright in Chromium proves nothing about native rendering, so say which platforms were actually run.
-- Use `CmdOrCtrl` in accelerators, and gate platform code with `cfg`. Local gates cover the host and Linux (`make ci-linux`). Nothing builds Windows or Intel macOS, so say when platform code there was not exercised.
+- Use `CmdOrCtrl` in accelerators, and gate platform code with `cfg`. Nothing local builds Windows or Intel macOS, so say when platform code there was not exercised.
 - The `isolated-workspace` feature gives a debug smoke test its own data directory and keychain service:
 
   ```sh
@@ -102,9 +102,9 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 
 ## Release work
 
-`make package` publishes nothing and signs nothing. `.github/workflows/release.yml` signs and notarizes when the platform secrets are present in the `release` environment, signs without a name when they are not, gives every file a cosign signature in every run, and only drafts a release.
+`make package` makes the files of a release for this computer, signs the Mac app without a name, starts the files, and publishes nothing. `.github/workflows/release.yml` builds the six targets, signs with the platform secrets in the `release` environment, gives every file a Sigstore signature, and publishes the release for a tag. `docs/release.md` describes both. Change the scripts in `scripts/release/` together with their tests (`pnpm test:release`).
 
-Support has no updater, and none may be added. On the Mac, SoluxHub installs and updates it from `Support-<version>-macos-<arm64|x64>.app.tar.gz`, so an installed copy can be replaced whenever it is closed: never write into the application bundle, and start without arguments. The identifier `com.support.desktop` names the user's data and stays.
+Support has no updater, and none may be added. SoluxHub installs and updates it on macOS, Windows, and Linux, so an installed copy can be replaced whenever it is closed: never write into the application bundle, the installation folder, or the AppImage, start without arguments, and end cleanly on a quit request. The identifier `com.support.desktop` names the user's data and stays.
 
 Keep the footprint honest. Avoid idle timers and unbounded queues, and report binary or memory growth when a dependency adds it.
 
@@ -116,7 +116,6 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked -- --skip telephony::
 make test-sip      # for telephony changes
-make verify        # before calling cross-boundary work finished
 ```
 
 Use `--locked` everywhere. These need the pinned Rust toolchain.

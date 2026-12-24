@@ -15,31 +15,32 @@ Support is a private desktop workspace for dictation, notes, reference documents
 
 ## Commands
 
-Use Make for full gates. It checks tool versions first and never updates locks.
+Make checks tool versions first and never updates locks. [Checks and releases](#checks-and-releases) says which commands need a request from the owner.
 
-| Command                                         | Purpose                                                                                                              |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `make doctor`                                   | Diagnose tools and native prerequisites (read only)                                                                  |
-| `make setup`                                    | Frozen JavaScript install and locked Cargo fetch                                                                     |
-| `make dev`                                      | Desktop app with hot reload; port 1420 must be free                                                                  |
-| `make dev-web`                                  | Frontend preview only; native features are unavailable                                                               |
-| `make check`                                    | Locks, source contracts, Vue types, `cargo check`                                                                    |
-| `make lint`                                     | ESLint and Clippy; warnings are errors                                                                               |
-| `make format` / `make format-check`             | Prettier and rustfmt                                                                                                 |
-| `make test`                                     | Node domain tests and Rust tests, excluding `telephony::`                                                            |
-| `make test-sip`                                 | Rust telephony tests against local synthetic peers                                                                   |
-| `make test-ui`                                  | Vitest components and Playwright Chromium                                                                            |
-| `make build`                                    | Production frontend and native executable, no bundles                                                                |
-| `make package`                                  | Platform bundles, never published                                                                                    |
-| `make verify`                                   | All gates in order, ending with the build                                                                            |
-| `make ci`                                       | `make verify`, then fail if a gate rewrote a manifest or lock                                                        |
-| `make ci-linux`                                 | `make ci` in a local Ubuntu 24.04 container; `LINUX_PLATFORM=linux/amd64` for x86_64                                 |
-| `make hooks`                                    | Git hooks: secrets, format, and lint on commit; tests and Trivy on push                                              |
-| `make dependency-candidates`                    | Re-resolve both locks in a scratch copy into `dependency-candidates/`                                                |
-| `make security`                                 | Secrets in every commit, fixable HIGH/CRITICAL advisories, workflow lint                                             |
-| `make audit`                                    | `make security`, then Trivy, pnpm, and cargo advisories at every severity                                            |
-| `make audit-schedule` / `make audit-unschedule` | Add or remove a weekly `make audit` launchd job (macOS)                                                              |
-| `make clean` / `make clean-all`                 | Generated build and test output; `clean-all` also removes `node_modules` and the `ci-linux` Docker image and volumes |
+| Command                                         | Purpose                                                                                                                          |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `make doctor`                                   | Diagnose tools and native prerequisites (read only)                                                                              |
+| `make setup`                                    | Frozen JavaScript install, locked Cargo fetch, and the pre-commit hook                                                           |
+| `make dev`                                      | Desktop app with hot reload; port 1420 must be free                                                                              |
+| `make dev-web`                                  | Frontend preview only; native features are unavailable                                                                           |
+| `make check`                                    | Locks, source contracts, Vue types, `cargo check`                                                                                |
+| `make lint`                                     | ESLint and Clippy; warnings are errors                                                                                           |
+| `make format` / `make format-check`             | Prettier and rustfmt                                                                                                             |
+| `make test`                                     | Node domain tests and Rust tests, excluding `telephony::`                                                                        |
+| `make test-sip`                                 | Rust telephony tests against local synthetic peers                                                                               |
+| `make test-ui`                                  | Vitest components and Playwright Chromium                                                                                        |
+| `make build`                                    | Production frontend and native executable, no bundles                                                                            |
+| `make package`                                  | Files of a release for this computer, tried but never published                                                                  |
+| `make package-linux`                            | The Linux AppImage in a container, started on three distributions                                                                |
+| `make hooks`                                    | Pre-commit hook: secrets, format, lint, source contracts, changed workflows                                                      |
+| `make ci`                                       | All gates in order with the native build, then one start of the container image. Fails if a gate rewrote a manifest or lock      |
+| `make ci-linux`                                 | The same gates in a local Ubuntu 24.04 container; `LINUX_PLATFORM=linux/amd64` for x86_64                                        |
+| `make security`                                 | Secrets in every commit, HIGH/CRITICAL advisories and misconfigurations, workflow lint                                           |
+| `make audit`                                    | Advisories at every severity, which fail, and a list of outdated versions                                                        |
+| `make release-check` / `make release-tag`       | The full set before a release / the tag for the commit that passed it                                                            |
+| `make dependency-candidates`                    | Re-resolve both locks in a scratch copy into `dependency-candidates/`                                                            |
+| `make audit-schedule` / `make audit-unschedule` | Add or remove a weekly `make audit` launchd job (macOS)                                                                          |
+| `make clean` / `make clean-all`                 | Generated build and test output; `clean-all` also removes `node_modules` and the Docker images and volumes of the Linux commands |
 
 Faster checks while iterating:
 
@@ -80,7 +81,10 @@ tests/
   ui/                  Vitest component tests with a fake IPC layer
   browser/             Playwright tests with an explicit desktop adapter
   fixtures/            Shared synthetic data
+  release/             Tests of the release scripts with stand-ins for Apple, cosign, and gh (`pnpm test:release`)
 scripts/               Task runner, source contracts, lock validation
+  release.mjs, release/  Everything that builds, signs, checks, and starts the files of a release
+docs/release.md        Project profile, release procedure, signatures, and checks
 ```
 
 Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** are `delivery`, and **Dictation** is the `workspace` page rendered by `EditorView`.
@@ -121,9 +125,12 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 
 **CI and releases**
 
-- Every check, test, and scan runs locally. Do not add a workflow for CI, tests, linting, security scans, Dependabot, or anything scheduled. The local replacement is a Make target or a hook.
-- GitHub Actions is reserved for releases. A workflow runs only on `push: tags: ['v*']` or `workflow_dispatch`, sets top-level `permissions: contents: read` with any write grant on the job, has a `concurrency` group, and pins every action to a full commit SHA. `make check` enforces this, and `make security` runs actionlint and zizmor on any workflow. The only workflow is `.github/workflows/release.yml`. It builds the four desktop targets, signs and notarizes with the platform secrets in the `release` environment, gives every file and `SHA256SUMS` a cosign signature in every run, and drafts a GitHub release for a person to publish. It must never publish, cache, or run tests. Runner labels are fixed versions, never `-latest`, and Linux jobs use `ubuntu-24.04`.
-- Support has no updater, and none may be added: no plugin, update check, update key, or `latest.json`. On the Mac, SoluxHub installs `Support-<version>-macos-<arm64|x64>.app.tar.gz` from the GitHub release. It accepts the package only with its cosign bundle, the identifier `com.support.desktop`, and the version of the tag. Elsewhere people download the new version from the release page.
+- Every check, test, and scan runs locally. Do not add a workflow for CI, tests, linting, security scans, Dependabot, or anything scheduled. The local replacement is a Make target or the pre-commit hook.
+- `.github/workflows/release.yml` is the only workflow. It runs only on `push: tags: ['v*']` or `workflow_dispatch`, sets top-level `permissions: contents: read` with any write grant on the job, has a `concurrency` group, and pins every action to a full commit SHA. `make check` enforces this and the runner names.
+- It builds the six targets, signs with the platform secrets in the `release` environment, gives every file and `SHA256SUMS` a Sigstore bundle, checks and starts the finished files, and publishes the release in one step or not at all. A manual run publishes nothing. `sign` and `publish` check out nothing and run no code from the repository. The workflow does not repeat `make ci`.
+- [docs/release.md](docs/release.md) holds the project profile, the file names, and the procedure. `scripts/release/files.mjs` is the only list of release files.
+- Support has no updater, and none may be added: no plugin, update check, update key, or `latest.json`. SoluxHub installs and updates it on macOS, Windows, and Linux from the GitHub release. It accepts a file only with its exact name, its Sigstore bundle, and the identifier `com.support.desktop`. The registry key that it needs on Windows is written by the installer (`src-tauri/windows/hooks.nsh`), never by the app.
+- The app starts without arguments and never writes into its own folder, bundle, or AppImage.
 
 **Product boundary**
 
@@ -152,12 +159,18 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 
 The application has no mock backend. Test adapters stay in `tests/`.
 
+## Checks and releases
+
+- Do not run `make ci`, `make security`, `make audit` or `make release-check` for a commit, a push or at the end of a task. Run them only when the owner asks for a release or asks for one of them by name. The only exception: after you changed one of these commands, run it once.
+- While working, run only the formatter, linter and tests of the part you changed. Report exactly which ones ran.
+- The pre-commit hook checks format and secrets in seconds. Never skip it with `--no-verify`. There is no pre-push hook.
+- Release, only when the owner asks for it: set version and changelog, commit, `make release-check`, `make release-tag`, push the branch, push only this tag. Stop if a check fails.
+- GitHub Actions is only for releases and deployments. Never add a trigger for branches, pull requests or a schedule.
+
 ## Finishing work
 
-- Run the narrowest gates that cover the change, then `make verify` for anything that crosses the IPC boundary or changes shared behavior.
-- There is no hosted CI, so a push proves nothing. Local gates are the evidence: `make ci`, `make ci-linux`, `make security`, and the pre-push hook. No gate builds Windows or Intel macOS.
-- Say what was not exercised. `make dev-web` and the Playwright adapter never touch real native code, so native behavior needs `make dev` on the platform in question.
-- The release workflow has not run against real signing credentials. Do not describe a build as release-ready. A cosign signature proves where a bundle came from; it does not satisfy Gatekeeper or SmartScreen.
+- Say what was not exercised. `make dev-web` and the Playwright adapter never touch real native code, so native behavior needs `make dev` on the platform in question. No local command builds Windows or Intel macOS.
+- A Sigstore signature proves where a file came from; it does not satisfy Gatekeeper or SmartScreen. Notarization, Azure signing, and Sigstore are proven only by a run on GitHub.
 
 ## Git
 
@@ -165,9 +178,9 @@ This repository uses only the `main` branch. Work and commit directly on `main`,
 
 Make one commit per logical change. Each commit does one thing and stands on its own, so unrelated work from the same session gets separate commits. Stage files by name rather than sweeping everything in.
 
-`make hooks` installs the hooks in `.pre-commit-config.yaml`. Before a commit they scan staged changes with gitleaks, apply Prettier and the pinned rustfmt, and run ESLint and the source contracts. Before a push they run every `make ci` gate except the release build, then `make security`. The push hook checks the working tree, so commit or stash anything that is not being pushed, and keep port 1420 free for Playwright.
+`make setup` and `make hooks` install the pre-commit hook from `.pre-commit-config.yaml`. It scans staged changes with gitleaks, applies Prettier and the pinned rustfmt, runs ESLint and the source contracts, and lints a changed workflow. A push starts nothing.
 
-`make github-push` stages everything with `git add -A`, folds anything uncommitted into a single commit, and pushes. The pre-push hook is its only gate. Commit each logical change yourself first, run the checks, and keep `.gitignore` current. Secrets, signing material, speech models, `.support` backups, and audio never belong in the repository.
+`make github-push` stages everything with `git add -A`, folds anything uncommitted into a single commit, and pushes. Commit each logical change yourself first and keep `.gitignore` current. Secrets, signing material, speech models, `.support` backups, and audio never belong in the repository.
 
 ## Skills
 
