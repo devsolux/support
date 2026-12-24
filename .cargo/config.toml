@@ -1,0 +1,3 @@
+# whisper.cpp otherwise compiles for the processor of the build machine, and a published app would crash on an older one.
+[env]
+GGML_NATIVE = "OFF"
