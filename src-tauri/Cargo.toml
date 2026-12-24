@@ -62,6 +62,10 @@ argon2 = "0.6"
 lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots"] }
 tempfile = "3"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Only names the windows. It has to stay in the range that the GTK crates of Tauri use.
+glib = "0.22"
+
 [features]
 isolated-workspace = []
 

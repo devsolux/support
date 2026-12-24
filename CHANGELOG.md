@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Published builds no longer contain speech recognition code for only the processor of the build machine, which could crash on an older computer.
+- On Linux, the window belongs to the entry of Support in the application menu.
 - Discarding a recording no longer shows a failure message.
 - A recording that never starts leaves no blank note behind, and does not mark an existing note as missing speech.
 - A full workspace, an unsupported document, a failed export, a failed SMTP test, an unsupported microphone format, and a failed transcription each explain what to do next instead of showing a general message.

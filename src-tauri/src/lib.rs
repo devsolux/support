@@ -112,6 +112,10 @@ pub fn run() {
     // builds its own client configuration when it redials a closed TLS connection.
     // aws-lc-rs offers hybrid post-quantum key exchange (X25519MLKEM768) first.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    // GTK names every window after the program. The desktop finds the menu entry of a window by this name, so it has to
+    // be the identifier. enableGTKAppId alone does not reach the window.
+    #[cfg(target_os = "linux")]
+    glib::set_prgname(Some("com.support.desktop"));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
