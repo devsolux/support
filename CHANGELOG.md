@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- German, Turkish, and Spanish address you informally everywhere. Some telephony messages were formal.
 - Published builds no longer contain speech recognition code for only the processor of the build machine, which could crash on an older computer.
 - On Linux, the window belongs to the entry of Support in the application menu.
 - Discarding a recording no longer shows a failure message.

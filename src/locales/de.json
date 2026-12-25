@@ -377,7 +377,7 @@
   "telephonyDiagnostics": "Diagnose",
   "sipVoiceBoundary": "Signalisierungsprüfungen sind verfügbar. Die Anrufannahme bleibt bis zur Freigabe lokaler Sprachausgabe und Medien gesperrt.",
   "addTrunk": "Verbindung hinzufügen",
-  "noTrunks": "Keine SIP-Verbindungen. Fügen Sie Ihr gebuchtes Produkt zur Prüfung hinzu.",
+  "noTrunks": "Keine SIP-Verbindungen. Füge dein gebuchtes Produkt zur Prüfung hinzu.",
   "connectionName": "Verbindungsname",
   "providerProduct": "Anbieter / gebuchtes Produkt",
   "registrarHost": "Registrar-Host",
