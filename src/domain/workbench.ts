@@ -4,6 +4,9 @@ export type Page = 'overview' | 'workspace' | 'library' | 'tickets' | 'knowledge
 /** The parts of Settings, in the order of their buttons. */
 export const SETTINGS_PANES = ['general', 'dictation', 'ai', 'telephony', 'backup'] as const;
 export type SettingsPane = (typeof SETTINGS_PANES)[number];
+/** The commands of the macOS menu bar that the page carries out, as named in lib.rs. */
+export const MENU_COMMANDS = ['settings', 'new-note', 'import', 'search'] as const;
+export type MenuCommand = (typeof MENU_COMMANDS)[number];
 export type NoteFilter = 'all' | 'pinned' | 'archived';
 export type TicketStatus = 'in_progress' | 'open' | 'resolved';
 export type DeliveryState = 'pending' | 'sending' | 'submitted' | 'delivery_unknown' | 'failed' | 'held' | 'cancelled';

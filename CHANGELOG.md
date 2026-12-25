@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface uses the preferred language of the operating system and falls back to English. A language chosen in Settings wins, applies at once, and stays after a restart. Automatic returns to the system language. A language saved by an earlier version, also English, counts as chosen.
 - Arabic, with a complete right-to-left interface.
 - The menu bar and the microphone request on macOS are translated.
-- Ctrl/Cmd + , opens Settings.
+- The macOS menu bar has Settings (⌘,), New note (⌘N), Import text, and Search (⌘K). Ctrl/Cmd + , opens Settings on every system.
 
 ### Changed
 

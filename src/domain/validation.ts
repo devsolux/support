@@ -1,5 +1,5 @@
 import { LOCALE_PREFERENCES, PROVIDERS, SPEECH_LANGUAGES, UI_LOCALES } from './types.ts';
-import { INTENTS } from './workbench.ts';
+import { INTENTS, MENU_COMMANDS } from './workbench.ts';
 
 type Check = (value: unknown) => boolean;
 const text: Check = (value) => typeof value === 'string';
@@ -298,6 +298,7 @@ export const eventChecks: Record<string, Check> = {
   'support:note-deleted': text,
   'support:ai-state': nullable(text),
   'support:close-requested': bool,
+  'support:menu': oneOf(MENU_COMMANDS),
   'support:reload': unit,
   'support:workbench': integer,
 };

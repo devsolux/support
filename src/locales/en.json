@@ -474,6 +474,7 @@
   "history_delivery_retry": "Submission retried",
   "history_delivery_cancel": "Handoff cancelled",
   "menuAbout": "About Support",
+  "menuSettings": "Settings…",
   "menuServices": "Services",
   "menuHide": "Hide Support",
   "menuHideOthers": "Hide Others",

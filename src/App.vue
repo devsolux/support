@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { invoke, isTauri } from './native';
+import { invoke, isTauri, listen } from './native';
 const desktop = isTauri();
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { canSendToAi, selectedAiModel } from './domain/editor';
 import { PROVIDER_NAMES, type AiAction, type AiRequest, type Note, type Settings } from './domain/types';
 import { textDirection } from './domain/language';
-import type { Page, SettingsPane } from './domain/workbench';
+import type { MenuCommand, Page, SettingsPane } from './domain/workbench';
 import { useFormat } from './composables/useFormat';
 import { useValidationMessages } from './composables/useValidationMessages';
 import { useWorkspace } from './composables/useWorkspace';
@@ -169,13 +169,30 @@ function keydown(event: KeyboardEvent) {
     event.preventDefault();
     void changePage('settings');
   }
-  // A held Ctrl/Cmd+N must not create one note per auto-repeat.
+  // A held Ctrl/Cmd+N must not create one note per auto-repeat, neither here nor through the menu.
   if (letter === 'n' && !event.shiftKey) {
     event.preventDefault();
     if (!event.repeat) void newNote();
   }
 }
+// The menu bar offers the same commands. An open dialog has to be answered first, as with the keyboard.
+function menuCommand(command: MenuCommand) {
+  if (!ready.value || document.querySelector('dialog[open]')) return;
+  if (command === 'search') palette.value = true;
+  else if (command === 'settings') void changePage('settings');
+  else if (command === 'new-note') void newNote();
+  else void importText();
+}
+let stopMenu: (() => void) | undefined;
+let disposed = false;
 onMounted(() => {
+  if (desktop)
+    void listen<MenuCommand>('support:menu', (event) => menuCommand(event.payload), w.fail)
+      .then((stop) => {
+        if (disposed) stop();
+        else stopMenu = stop;
+      })
+      .catch(w.fail);
   darkPreference.addEventListener('change', updateSystemTheme);
   document.addEventListener('keydown', keydown);
   clockTimer = setInterval(() => {
@@ -184,6 +201,8 @@ onMounted(() => {
   void initialize();
 });
 onBeforeUnmount(() => {
+  disposed = true;
+  stopMenu?.();
   clearTimeout(copyTimer);
   clearInterval(clockTimer);
   darkPreference.removeEventListener('change', updateSystemTheme);

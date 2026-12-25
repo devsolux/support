@@ -45,6 +45,9 @@ fn tray_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
     Menu::with_items(app, &[&show, &record, &quit])
 }
 
+/// Menu items with this prefix are commands of the page, which receives the rest of the identifier.
+const MENU_COMMAND: &str = "menu:";
+
 #[cfg(target_os = "macos")]
 fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::{
@@ -56,6 +59,16 @@ fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
     // bypassing ExitRequested. Keep native editing/window menus, but send Quit
     // through the same draft and active-job checks as the tray and window.
     let quit = MenuItem::with_id(app, "app-quit", label("quit"), true, Some("CmdOrCtrl+Q"))?;
+    // These have the shortcuts of the page. The page also handles them on Windows and Linux, which have no menu bar.
+    let command = |id: &str, key: &str, shortcut: Option<&str>| {
+        MenuItem::with_id(
+            app,
+            format!("{MENU_COMMAND}{id}"),
+            label(key),
+            true,
+            shortcut,
+        )
+    };
     let about = AboutMetadata {
         name: Some(app.package_info().name.clone()),
         version: Some(app.package_info().version.to_string()),
@@ -75,6 +88,8 @@ fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
                 &[
                     &PredefinedMenuItem::about(app, Some(&label("menuAbout")), Some(about))?,
                     &PredefinedMenuItem::separator(app)?,
+                    &command("settings", "menuSettings", Some("CmdOrCtrl+,"))?,
+                    &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::services(app, Some(&label("menuServices")))?,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::hide(app, Some(&label("menuHide")))?,
@@ -87,10 +102,12 @@ fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
                 app,
                 label("menuFile"),
                 true,
-                &[&PredefinedMenuItem::close_window(
-                    app,
-                    Some(&label("menuCloseWindow")),
-                )?],
+                &[
+                    &command("new-note", "newNote", Some("CmdOrCtrl+N"))?,
+                    &command("import", "importText", None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, Some(&label("menuCloseWindow")))?,
+                ],
             )?,
             &Submenu::with_items(
                 app,
@@ -110,10 +127,11 @@ fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
                 app,
                 label("menuView"),
                 true,
-                &[&PredefinedMenuItem::fullscreen(
-                    app,
-                    Some(&label("menuFullScreen")),
-                )?],
+                &[
+                    &command("search", "quickSearch", Some("CmdOrCtrl+K"))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::fullscreen(app, Some(&label("menuFullScreen")))?,
+                ],
             )?,
             &Submenu::with_id_and_items(
                 app,
@@ -257,6 +275,9 @@ pub fn run() {
             if event.id.as_ref() == "app-quit" {
                 show_main(app);
                 let _ = app.emit_to("main", "support:close-requested", true);
+            } else if let Some(command) = event.id.as_ref().strip_prefix(MENU_COMMAND) {
+                show_main(app);
+                let _ = app.emit_to("main", "support:menu", command);
             }
         })
         .on_window_event(|window, event| match event {

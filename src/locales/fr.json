@@ -474,6 +474,7 @@
   "history_delivery_retry": "Nouvel essai d’envoi",
   "history_delivery_cancel": "Transmission annulée",
   "menuAbout": "À propos de Support",
+  "menuSettings": "Paramètres…",
   "menuServices": "Services",
   "menuHide": "Masquer Support",
   "menuHideOthers": "Masquer les autres",

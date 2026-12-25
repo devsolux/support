@@ -119,6 +119,32 @@ test('without a speech model only Dictation offers the recorder, and it leads to
   expect(app.find('.settings-panes [aria-current]').text()).toBe(en.dictation);
   expect(calls('start_recording')).toHaveLength(0);
 });
+test('the menu bar runs the commands of the page, and an open dialog comes first', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  replies.create_note = () => note('from-menu');
+  const app = await openApp();
+  send('support:menu', 'search');
+  await flushPromises();
+  expect(app.find('.command-dialog').exists()).toBe(true);
+  // The page looks for an open dialog in the document.
+  document.body.append(app.element);
+  send('support:menu', 'new-note');
+  await flushPromises();
+  expect(calls('create_note')).toHaveLength(0);
+  app.find('.command-dialog').trigger('cancel');
+  await flushPromises();
+  send('support:menu', 'new-note');
+  await flushPromises();
+  expect(calls('create_note')).toHaveLength(1);
+  send('support:menu', 'erase-everything');
+  await flushPromises();
+  expect(app.find('.error-banner').exists()).toBe(true);
+});
 test('discarding pending audio is not reported as a failure, and a lost microphone is', async () => {
   const app = await openApp();
   const stopped = (revision: number, code: string) => ({
