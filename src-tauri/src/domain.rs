@@ -1,7 +1,9 @@
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
-pub const UI_LOCALES: [&str; 7] = ["en", "de", "tr", "es", "fr", "uk", "ru"];
+pub const UI_LOCALES: [&str; 8] = ["en", "de", "tr", "es", "fr", "ar", "uk", "ru"];
+/// The interface language preference that follows the operating system. It is never a language itself.
+pub const AUTOMATIC_LOCALE: &str = "auto";
 pub const SPEECH_LANGUAGES: [&str; 45] = [
     "en", "ru", "uk", "es", "fr", "de", "ja", "ko", "pt", "it", "nl", "pl", "cs", "sk", "hu", "ro",
     "bg", "hr", "sr", "sl", "bs", "mk", "el", "tr", "da", "sv", "no", "fi", "et", "lv", "lt", "be",
@@ -91,7 +93,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             schema_version: 1,
-            ui_locale: "en".into(),
+            ui_locale: AUTOMATIC_LOCALE.into(),
             theme: Theme::System,
             speech_language: "multi".into(),
             model_id: None,
@@ -104,10 +106,29 @@ impl Default for Settings {
     }
 }
 
+fn valid_locale_preference(value: &str) -> bool {
+    value == AUTOMATIC_LOCALE || UI_LOCALES.contains(&value)
+}
+
 impl Settings {
+    /// Reads saved settings. A language that is absent, unknown, or unreadable means Automatic, because it must not
+    /// keep the workspace closed.
+    pub fn from_stored(payload: &[u8]) -> serde_json::Result<Self> {
+        let mut value: serde_json::Value = serde_json::from_slice(payload)?;
+        if let Some(fields) = value.as_object_mut()
+            && !fields
+                .get("ui_locale")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(valid_locale_preference)
+        {
+            fields.insert("ui_locale".into(), AUTOMATIC_LOCALE.into());
+        }
+        serde_json::from_value(value)
+    }
+
     pub fn validate(&self) -> AppResult<()> {
         if self.schema_version != 1
-            || !UI_LOCALES.contains(&self.ui_locale.as_str())
+            || !valid_locale_preference(&self.ui_locale)
             || !SPEECH_LANGUAGES.contains(&self.speech_language.as_str())
         {
             return Err(AppError::new(
@@ -277,9 +298,48 @@ mod tests {
     }
     #[test]
     fn locale_contract_is_exact() {
-        assert_eq!(UI_LOCALES.len(), 7);
+        assert_eq!(UI_LOCALES.len(), 8);
         assert_eq!(SPEECH_LANGUAGES.len(), 45);
         assert!(!UI_LOCALES.contains(&"multi"));
+        assert!(!UI_LOCALES.contains(&AUTOMATIC_LOCALE));
+    }
+    #[test]
+    fn a_new_workspace_follows_the_system_language() {
+        assert_eq!(Settings::default().ui_locale, AUTOMATIC_LOCALE);
+    }
+    #[test]
+    fn an_unusable_stored_language_becomes_automatic_and_keeps_the_other_settings() {
+        let stored = |language: Option<serde_json::Value>| {
+            let mut value = serde_json::to_value(Settings {
+                ui_locale: "fr".into(),
+                theme: Theme::Dark,
+                ..Default::default()
+            })
+            .unwrap();
+            let fields = value.as_object_mut().unwrap();
+            match language {
+                Some(language) => fields.insert("ui_locale".into(), language),
+                None => fields.remove("ui_locale"),
+            };
+            Settings::from_stored(&serde_json::to_vec(&value).unwrap()).unwrap()
+        };
+        for unusable in [None, Some("xx".into()), Some("".into()), Some(7.into())] {
+            let settings = stored(unusable);
+            assert_eq!(settings.ui_locale, AUTOMATIC_LOCALE);
+            assert_eq!(settings.theme, Theme::Dark);
+            assert!(settings.validate().is_ok());
+        }
+        for usable in ["en", "ar", AUTOMATIC_LOCALE] {
+            assert_eq!(stored(Some(usable.into())).ui_locale, usable);
+        }
+    }
+    #[test]
+    fn an_unknown_language_cannot_be_saved() {
+        let settings = Settings {
+            ui_locale: "xx".into(),
+            ..Default::default()
+        };
+        assert_eq!(settings.validate().unwrap_err().code, "invalid_settings");
     }
     #[test]
     fn traversal_is_not_a_model_id() {

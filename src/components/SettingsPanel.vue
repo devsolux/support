@@ -2,9 +2,18 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
-import { LANGUAGE_NAMES, PROVIDERS, PROVIDER_NAMES, SPEECH_LANGUAGES, UI_LOCALES } from '../domain/types';
-import type { AiProvider, CredentialStatus, ModelInfo, Settings, SpeechLanguage } from '../domain/types';
+import {
+  LANGUAGE_NAMES,
+  PROVIDERS,
+  PROVIDER_NAMES,
+  SPEECH_LANGUAGES,
+  UI_LANGUAGE_NAMES,
+  UI_LOCALES,
+} from '../domain/types';
+import type { AiProvider, CredentialStatus, ModelInfo, Settings, SpeechLanguage, UiLocale } from '../domain/types';
+import { textDirection } from '../domain/language';
 import { sameSettings } from '../domain/settings';
+import { useFormat } from '../composables/useFormat';
 import AppIcon from './AppIcon.vue';
 import TelephonyPanel from './TelephonyPanel.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
@@ -19,7 +28,8 @@ const props = defineProps<{
   shortcutAvailable: boolean;
 }>();
 const emit = defineEmits<{ saved: [value: Settings]; reload: []; error: [value: unknown]; dirty: [value: boolean] }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const { number } = useFormat();
 const clone = (value: Settings): Settings => JSON.parse(JSON.stringify(value)) as Settings;
 const draft = ref(clone(props.settings));
 const baseline = ref(clone(props.settings));
@@ -30,23 +40,30 @@ const busy = ref(false);
 const telephonyDirty = ref(false);
 const importing = ref(false);
 const removeModelDialog = ref(false);
-const notice = ref('');
+// A message key, so that a notice follows a change of the language.
+const notice = ref<'' | 'settingsSaved' | 'keySaved'>('');
+const language = ref(props.settings.ui_locale);
+const languageBusy = ref(false);
 const settingsChanged = computed(() => !sameSettings(draft.value, baseline.value));
 const generalDirty = computed(
   () => settingsChanged.value || apiKey.value.length > 0 || removeModelDialog.value || busy.value,
 );
-const dirty = computed(() => telephonyDirty.value || generalDirty.value);
+const dirty = computed(() => telephonyDirty.value || generalDirty.value || languageBusy.value);
 const selectedModel = computed(() => props.models.find((model) => model.id === draft.value.model_id));
 const selectedModelKey = computed(() => `${draft.value.ai.provider}_model` as const);
 const keyStatus = computed(() => props.credentials[draft.value.ai.provider]);
 watch(dirty, (value) => emit('dirty', value), { immediate: true });
 watch(
   () => props.settings,
-  (value) => {
-    if (!settingsChanged.value) draft.value = clone(value);
-    baseline.value = clone(value);
-  },
+  (value) => receive(value),
 );
+function receive(value: Settings) {
+  // The language is saved on its own and never belongs to the unsaved edits.
+  if (settingsChanged.value) draft.value.ui_locale = value.ui_locale;
+  else draft.value = clone(value);
+  baseline.value = clone(value);
+  if (!languageBusy.value) language.value = value.ui_locale;
+}
 watch(
   [draft, apiKey],
   () => {
@@ -83,13 +100,34 @@ async function refreshDevices() {
 onMounted(() => {
   void refreshDevices().catch((error) => emit('error', error));
 });
+// A new language applies at once. It is saved on top of the last saved settings, so other edits stay as they are.
+async function saveLanguage() {
+  if (languageBusy.value) return;
+  languageBusy.value = true;
+  try {
+    let choice;
+    do {
+      choice = language.value;
+      const saved = await invoke<Settings>('save_settings', {
+        settings: { ...clone(baseline.value), ui_locale: choice },
+      });
+      receive(saved);
+      emit('saved', saved);
+    } while (language.value !== choice);
+  } catch (error) {
+    emit('error', error);
+  } finally {
+    languageBusy.value = false;
+    language.value = baseline.value.ui_locale;
+  }
+}
 async function apply() {
   await run(async () => {
     const saved = await invoke<Settings>('save_settings', { settings: clone(draft.value) });
     baseline.value = clone(saved);
     draft.value = clone(saved);
     emit('saved', saved);
-    notice.value = t('settingsSaved');
+    notice.value = 'settingsSaved';
   });
 }
 function discard() {
@@ -98,13 +136,14 @@ function discard() {
   notice.value = '';
 }
 async function discardChanges() {
-  if (busy.value || telephonyPanel.value?.busy) throw { code: 'busy', message: 'An operation is still running.' };
+  if (busy.value || languageBusy.value || telephonyPanel.value?.busy)
+    throw { code: 'busy', message: 'An operation is still running.' };
   if (telephonyDirty.value) await telephonyPanel.value?.discardChanges();
   discard();
 }
 defineExpose({
   discardChanges,
-  busy: computed(() => busy.value || !!telephonyPanel.value?.busy),
+  busy: computed(() => busy.value || languageBusy.value || !!telephonyPanel.value?.busy),
   canDiscard: computed(() => !removeModelDialog.value),
 });
 async function importModel() {
@@ -137,7 +176,7 @@ async function saveKey() {
   await run(async () => {
     await invoke('save_provider_key', { provider, key });
     emit('reload');
-    notice.value = t('keySaved');
+    notice.value = 'keySaved';
   });
 }
 async function removeKey() {
@@ -163,9 +202,15 @@ async function removeKey() {
         <div class="form-grid">
           <label
             >{{ t('interfaceLanguage')
-            }}<select v-model="draft.ui_locale">
-              <option v-for="language in UI_LOCALES" :key="language" :value="language">
-                {{ LANGUAGE_NAMES[language] }}
+            }}<select
+              v-model="language"
+              aria-describedby="language-help"
+              :aria-busy="languageBusy"
+              @change="saveLanguage"
+            >
+              <option value="auto">{{ t('automatic') }}</option>
+              <option v-for="code in UI_LOCALES" :key="code" :value="code" :lang="code" :dir="textDirection(code)">
+                {{ UI_LANGUAGE_NAMES[code] }}
               </option>
             </select></label
           >
@@ -176,6 +221,14 @@ async function removeKey() {
             </select></label
           >
         </div>
+        <div id="language-help" class="help">
+          <i18n-t v-if="settings.ui_locale === 'auto'" keypath="activeLanguage" tag="p" role="status" scope="global"
+            ><template #language
+              ><bdi :lang="locale">{{ UI_LANGUAGE_NAMES[locale as UiLocale] }}</bdi></template
+            ></i18n-t
+          >
+          <p>{{ t('languageHint') }}</p>
+        </div>
         <label class="check-row"><input v-model="draft.close_to_tray" type="checkbox" />{{ t('closeToTray') }}</label>
       </fieldset>
       <fieldset :disabled="busy">
@@ -185,8 +238,9 @@ async function removeKey() {
           >{{ t('model') }}
           <select v-model="draft.model_id">
             <option :value="null">{{ t('chooseModel') }}</option>
-            <option v-for="model in models" :key="model.id" :value="model.id">
-              {{ model.name }} · {{ Math.round(model.size_bytes / 1048576) }} MB ·
+            <option v-for="model in models" :key="model.id" :value="model.id" dir="auto">
+              {{ model.name }} ·
+              {{ number(Math.round(model.size_bytes / 1048576), { style: 'unit', unit: 'megabyte' }) }} ·
               {{ t(model.multilingual ? 'manyLanguages' : 'englishOnly') }}
             </option>
           </select>
@@ -204,14 +258,14 @@ async function removeKey() {
             >{{ t('speechLanguage')
             }}<select v-model="draft.speech_language">
               <option
-                v-for="language in SPEECH_LANGUAGES"
-                :key="language"
-                :value="language"
+                v-for="code in SPEECH_LANGUAGES"
+                :key="code"
+                :value="code"
                 :disabled="
-                  !supported.includes(language) || (!!selectedModel && !selectedModel.multilingual && language !== 'en')
+                  !supported.includes(code) || (!!selectedModel && !selectedModel.multilingual && code !== 'en')
                 "
               >
-                {{ language === 'multi' ? t('multilingual') : LANGUAGE_NAMES[language] }}
+                {{ code === 'multi' ? t('multilingual') : LANGUAGE_NAMES[code] }}
               </option>
             </select></label
           >
@@ -219,8 +273,12 @@ async function removeKey() {
             >{{ t('microphone')
             }}<select v-model="draft.audio_device">
               <option :value="null">{{ t('defaultDevice') }}</option>
-              <option v-for="device in devices" :key="device" :value="device">{{ device }}</option>
-              <option v-if="draft.audio_device && !devices.includes(draft.audio_device)" :value="draft.audio_device">
+              <option v-for="device in devices" :key="device" :value="device" dir="auto">{{ device }}</option>
+              <option
+                v-if="draft.audio_device && !devices.includes(draft.audio_device)"
+                :value="draft.audio_device"
+                dir="auto"
+              >
                 {{ draft.audio_device }}
               </option>
             </select></label
@@ -228,7 +286,8 @@ async function removeKey() {
         </div>
         <button type="button" class="text-button" @click="run(refreshDevices)">{{ t('refreshDevices') }}</button>
         <label
-          >{{ t('threshold') }} <span class="muted">{{ draft.speech_threshold.toFixed(3) }}</span><input
+          >{{ t('threshold') }}
+          <span class="muted">{{ number(draft.speech_threshold, { minimumFractionDigits: 3 }) }}</span><input
             v-model.number="draft.speech_threshold"
             type="range"
             min="0.001"
@@ -258,6 +317,7 @@ async function removeKey() {
             }}<input
               v-model.trim="draft.ai[selectedModelKey]"
               type="text"
+              dir="ltr"
               :required="draft.ai.enabled"
               maxlength="200"
               autocomplete="off"
@@ -275,6 +335,7 @@ async function removeKey() {
           id="provider-key"
           v-model="apiKey"
           type="password"
+          dir="ltr"
           maxlength="4096"
           autocomplete="new-password"
           spellcheck="false"
@@ -293,11 +354,11 @@ async function removeKey() {
         </div>
       </fieldset>
       <div class="settings-actions">
-        <p role="status" class="help">{{ notice || (generalDirty ? t('unsaved') : '') }}</p>
+        <p role="status" class="help">{{ notice ? t(notice) : generalDirty ? t('unsaved') : '' }}</p>
         <button type="button" :disabled="busy || !generalDirty" @click="discard">{{ t('discard') }}</button><button
           class="primary"
           type="submit"
-          :disabled="busy || !settingsChanged"
+          :disabled="busy || languageBusy || !settingsChanged"
         >
           {{ t('save') }}
         </button>

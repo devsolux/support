@@ -1,5 +1,7 @@
 <script setup lang="ts">
 defineProps<{ name: string; size?: number }>();
+// These point along the reading direction and are mirrored in a right-to-left interface.
+const directional = ['arrowRight', 'arrowLeft', 'arrowUpRight', 'chevronRight', 'logout'];
 const paths: Record<string, string> = {
   sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6',
   mic: 'M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3Zm-7-4v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8',
@@ -57,6 +59,7 @@ const paths: Record<string, string> = {
     stroke-linecap="round"
     stroke-linejoin="round"
     aria-hidden="true"
+    :class="{ directional: directional.includes(name) }"
   >
     <path :d="paths[name] ?? paths.note" />
   </svg>

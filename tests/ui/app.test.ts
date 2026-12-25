@@ -23,6 +23,7 @@ beforeEach(() => {
       models: [speechModel],
       settings: { ...settings(), model_id: speechModel.id },
     }),
+    system_language: () => 'en',
     workbench_snapshot: () => structuredClone(EMPTY_WORKBENCH),
   };
   ipc.handlers.clear();

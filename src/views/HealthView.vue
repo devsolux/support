@@ -43,7 +43,9 @@ const aiConfigured = computed(
         <span class="health-icon"><AppIcon name="mic" :size="22" /></span>
         <div>
           <h3>{{ t('speechModel') }}</h3>
-          <p>{{ model?.name ?? t('modelNotConfigured') }}</p>
+          <p>
+            <bdi>{{ model?.name ?? t('modelNotConfigured') }}</bdi>
+          </p>
         </div>
         <span class="badge" :class="{ success: !!model, warning: !model }">{{
           t(model ? 'imported' : 'setupRequired')
@@ -80,7 +82,9 @@ const aiConfigured = computed(
         <span class="health-icon"><AppIcon name="mail" :size="22" /></span>
         <div>
           <h3>{{ t('smtpConnection') }}</h3>
-          <p>{{ workbench.integrations.smtp.host || t('notConfigured') }}</p>
+          <p>
+            <bdi>{{ workbench.integrations.smtp.host || t('notConfigured') }}</bdi>
+          </p>
         </div>
         <span class="badge">{{
           t(workbench.integrations.smtp.enabled ? 'configuredNotTested' : 'disabled')

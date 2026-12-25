@@ -19,4 +19,7 @@ test('settings accept native f32 rounding at the speech threshold boundary', () 
   for (const value of [NaN, Infinity, -0.1, 0.101]) {
     assert.throws(() => validatePayload(commandChecks.save_settings, { ...settings, speech_threshold: value }));
   }
+  assert.doesNotThrow(() => validatePayload(commandChecks.save_settings, { ...settings, ui_locale: 'auto' }));
+  for (const value of ['xx', 'multi', undefined])
+    assert.throws(() => validatePayload(commandChecks.save_settings, { ...settings, ui_locale: value }));
 });

@@ -1,5 +1,19 @@
-export const UI_LOCALES = ['en', 'de', 'tr', 'es', 'fr', 'uk', 'ru'] as const;
+export const UI_LOCALES = ['en', 'de', 'tr', 'es', 'fr', 'ar', 'uk', 'ru'] as const;
 export type UiLocale = (typeof UI_LOCALES)[number];
+/** The saved choice. Automatic follows the operating system and is never a language itself. */
+export const LOCALE_PREFERENCES = ['auto', ...UI_LOCALES] as const;
+export type LocalePreference = (typeof LOCALE_PREFERENCES)[number];
+/** The names in the language selector. They are the same in every interface language. */
+export const UI_LANGUAGE_NAMES: Record<UiLocale, string> = {
+  en: 'English',
+  de: 'Deutsch',
+  tr: 'Türkçe',
+  es: 'Español (España)',
+  fr: 'Français',
+  ar: 'العربية',
+  uk: 'Українська',
+  ru: 'Русский',
+};
 export const PROVIDERS = ['openai', 'anthropic', 'openrouter'] as const;
 export type AiProvider = (typeof PROVIDERS)[number];
 export type AiAction = 'summarize' | 'improve' | 'translate';
@@ -117,7 +131,7 @@ export interface AiSettings {
 }
 export interface Settings {
   schema_version: 1;
-  ui_locale: UiLocale;
+  ui_locale: LocalePreference;
   theme: Theme;
   speech_language: SpeechLanguage;
   model_id: string | null;

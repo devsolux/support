@@ -1,3 +1,4 @@
+import { EMPTY_WORKBENCH, type Workbench } from '../../src/domain/workbench';
 import { SPEECH_LANGUAGES, type Bootstrap, type Note, type Settings } from '../../src/domain/types';
 
 export const settings = (): Settings => ({
@@ -35,4 +36,59 @@ export const workspace = (): Bootstrap => ({
   supported_speech_languages: [...SPEECH_LANGUAGES],
   shortcut_available: true,
   ai_note_id: null,
+});
+/** An intake with a handoff and a document, so that addresses, identifiers, and user text appear together. */
+export const filledWorkbench = (): Workbench => ({
+  ...structuredClone(EMPTY_WORKBENCH),
+  tickets: [
+    {
+      id: '3f2a9c10-synthetic',
+      note_id: 'synthetic-note',
+      note_revision: 0,
+      title: 'Synthetic intake',
+      transcript: 'Please send a quote.',
+      requests: [{ category: 'quote_request', statement: 'Please send a quote.', summary: 'A quote is requested.' }],
+      report_language: 'en',
+      created_at: Date.UTC(2026, 0, 5, 9),
+      updated_at: Date.UTC(2026, 0, 5, 9),
+      revision: 0,
+      reviewed: true,
+      review_reasons: [],
+      history: [
+        { at: Date.UTC(2026, 0, 5, 9), action: 'created', reason: 'Text intake created by the local operator.' },
+        { at: Date.UTC(2026, 0, 5, 10), action: 'reviewed', reason: 'Checked against the synthetic source.' },
+      ],
+      queued: true,
+      status: 'in_progress',
+    },
+  ],
+  deliveries: [
+    {
+      id: 'synthetic-delivery',
+      ticket_id: '3f2a9c10-synthetic',
+      department_id: 'synthetic-department',
+      department: 'Synthetic sales',
+      recipient: 'sales@example.test',
+      recipient_kind: 'to',
+      state: 'pending',
+      attempts: 1,
+      next_attempt: Date.UTC(2026, 0, 6, 9),
+      created_at: Date.UTC(2026, 0, 5, 10),
+      updated_at: Date.UTC(2026, 0, 5, 10),
+      message_id: '<synthetic@example.test>',
+      error_code: null,
+    },
+  ],
+  documents: [
+    {
+      id: 'synthetic-document',
+      title: 'Synthetic opening hours.txt',
+      text: 'Open on weekdays.',
+      language: 'en',
+      scope: 'private',
+      source_hash: 'a'.repeat(64),
+      created_at: Date.UTC(2026, 0, 5),
+      version: 1,
+    },
+  ],
 });

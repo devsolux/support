@@ -200,7 +200,7 @@ impl Store {
         match payload {
             None => Ok(Settings::default()),
             Some(payload) => {
-                let value: Settings = serde_json::from_slice(&self.unseal("settings:1", &payload)?)
+                let value = Settings::from_stored(&self.unseal("settings:1", &payload)?)
                     .map_err(AppError::storage)?;
                 value.validate()?;
                 Ok(value)
@@ -605,6 +605,28 @@ mod tests {
         };
         db.save_settings(&settings).unwrap();
         assert_eq!(db.settings().unwrap().ui_locale, "tr");
+    }
+    #[test]
+    fn an_invalid_stored_language_opens_as_automatic_and_a_rejected_save_changes_nothing() {
+        let db = store();
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value["ui_locale"] = "xx".into();
+        let payload = db
+            .seal("settings:1", &serde_json::to_vec(&value).unwrap())
+            .unwrap();
+        db.db
+            .execute("INSERT INTO settings(id,payload) VALUES(1,?1)", [payload])
+            .unwrap();
+        assert_eq!(db.settings().unwrap().ui_locale, "auto");
+        let choice = |ui_locale: &str| Settings {
+            ui_locale: ui_locale.into(),
+            ..Default::default()
+        };
+        db.save_settings(&choice("en")).unwrap();
+        assert!(db.save_settings(&choice("xx")).is_err());
+        assert_eq!(db.settings().unwrap().ui_locale, "en");
+        db.save_settings(&choice("auto")).unwrap();
+        assert_eq!(db.settings().unwrap().ui_locale, "auto");
     }
     #[test]
     fn persisted_notes_survive_reopen() {

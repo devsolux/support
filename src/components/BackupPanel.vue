@@ -10,7 +10,7 @@ const mode = ref<'export' | 'restore' | null>(null);
 const password = ref('');
 const repeat = ref('');
 const busy = ref(false);
-const notice = ref('');
+const notice = ref<'' | 'backupCreated' | 'backupRestored'>('');
 const valid = computed(
   () => [...password.value].length >= 12 && (mode.value === 'restore' || password.value === repeat.value),
 );
@@ -36,7 +36,7 @@ async function apply() {
       password: passphrase,
     });
     mode.value = null;
-    if (result !== null && result !== false) notice.value = t(action === 'export' ? 'backupCreated' : 'backupRestored');
+    if (result !== null && result !== false) notice.value = action === 'export' ? 'backupCreated' : 'backupRestored';
     emit('reload');
   } catch (error) {
     emit('error', error);
@@ -68,7 +68,7 @@ async function apply() {
         <button @click="mode = 'restore'">{{ t('restoreBackup') }}</button>
       </div>
     </div>
-    <p v-if="notice" role="status" class="success-notice">{{ notice }}</p>
+    <p v-if="notice" role="status" class="success-notice">{{ t(notice) }}</p>
     <p class="help">{{ t('retentionHint') }}</p>
   </section>
   <ConfirmDialog

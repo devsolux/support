@@ -365,14 +365,14 @@ pub async fn export_backup(
     blocking(move || {
         let password = Zeroizing::new(password);
         let bytes = encrypt(&core.with_store(snapshot)?, &password)?;
-        let title = crate::native_locale::text(&core.settings()?.ui_locale, "exportBackup");
+        let title = crate::native_locale::text(core.language()?, "exportBackup");
         let Some(file) = app
             .dialog()
             .file()
             .set_title(title)
             .set_file_name("support-backup.support")
             .add_filter(
-                crate::native_locale::text(&core.settings()?.ui_locale, "encryptedBackupFiles"),
+                crate::native_locale::text(core.language()?, "encryptedBackupFiles"),
                 &["support"],
             )
             .blocking_save_file()
@@ -410,13 +410,13 @@ pub async fn restore_backup(
     let core = core.inner().clone();
     blocking(move || {
         let password = Zeroizing::new(password);
-        let title = crate::native_locale::text(&core.settings()?.ui_locale, "restoreBackup");
+        let title = crate::native_locale::text(core.language()?, "restoreBackup");
         let Some(file) = app
             .dialog()
             .file()
             .set_title(title)
             .add_filter(
-                crate::native_locale::text(&core.settings()?.ui_locale, "encryptedBackupFiles"),
+                crate::native_locale::text(core.language()?, "encryptedBackupFiles"),
                 &["support"],
             )
             .blocking_pick_file()

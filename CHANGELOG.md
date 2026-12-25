@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - SoluxHub installs and updates Support on macOS, Windows, and Linux. Support has no updater of its own. Without SoluxHub, download the new version from the release page.
 - Support is available for Windows and Linux on ARM.
+- The interface uses the preferred language of the operating system and falls back to English. A language chosen in Settings wins, applies at once, and stays after a restart. Automatic returns to the system language. A language saved by an earlier version, also English, counts as chosen.
+- Arabic, with a complete right-to-left interface.
+- The menu bar on macOS is translated.
 
 ### Changed
 
@@ -26,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - German, Turkish, and Spanish address you informally everywhere. Some telephony messages were formal.
+- Numbers, sizes, plurals, and dates follow the interface language. Form messages no longer appear in the language of the system.
+- A damaged language setting no longer keeps the workspace from opening.
 - Published builds no longer contain speech recognition code for only the processor of the build machine, which could crash on an older computer.
 - On Linux, the window belongs to the entry of Support in the application menu.
 - Discarding a recording no longer shows a failure message.

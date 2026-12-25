@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { AiAction, Bootstrap, Note } from '../domain/types';
-import { LANGUAGE_NAMES, UI_LOCALES } from '../domain/types';
+import type { AiAction, Bootstrap, Note, UiLocale } from '../domain/types';
+import { LANGUAGE_NAMES, MAX_TEXT_BYTES, UI_LOCALES } from '../domain/types';
 import { byteLength, clampBytes, type Draft } from '../domain/editor';
+import { useFormat } from '../composables/useFormat';
 import { wordCount } from '../domain/workbench';
 import AppIcon from '../components/AppIcon.vue';
 const props = defineProps<{
@@ -31,14 +32,10 @@ const emit = defineEmits<{
   flags: [kind: 'pinned' | 'archived'];
 }>();
 const { t, locale } = useI18n();
-const language = ref(props.workspace.settings.ui_locale);
+const { date, number } = useFormat();
+const language = ref(locale.value as UiLocale);
 const focused = ref(false);
 const words = computed(() => wordCount(props.draft.text, locale.value));
-const date = computed(() =>
-  props.selected
-    ? new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(props.selected.updated_at)
-    : '',
-);
 function value(event: Event) {
   return (event.target as HTMLInputElement).value;
 }
@@ -110,6 +107,7 @@ function title(event: Event) {
           <input
             :value="draft.title"
             class="title-input"
+            dir="auto"
             maxlength="200"
             :placeholder="t('untitled')"
             :aria-label="t('title')"
@@ -117,8 +115,8 @@ function title(event: Event) {
             @input="emit('title', title($event))"
           />
           <div class="document-meta">
-            <span>{{ date }}</span><span aria-hidden="true">·</span
-            ><span>{{ words.toLocaleString(locale) }} {{ t('words') }}</span
+            <span>{{ date(selected.updated_at, { dateStyle: 'medium' }) }}</span><span aria-hidden="true">·</span
+            ><span>{{ t('wordCount', { count: number(words) }, words) }}</span
             ><span aria-hidden="true">·</span><AppIcon name="lock" :size="12" /><span>{{ t('localDocument') }}</span>
           </div>
           <p v-if="selected.warning" class="note-warning" role="status">
@@ -141,7 +139,7 @@ function title(event: Event) {
             ><AppIcon :name="dirty || saving ? 'clock' : 'checkCircle'" :size="14" />{{
               t(saving ? 'saving' : dirty ? 'unsaved' : 'saved')
             }}</span
-          ><span>{{ byteLength(draft.text).toLocaleString(locale) }} / 200,000 B</span>
+          ><span>{{ t('byteUsage', { used: number(byteLength(draft.text)), limit: number(MAX_TEXT_BYTES) }) }}</span>
         </footer>
       </article>
       <aside class="editor-rail">
@@ -202,7 +200,9 @@ function title(event: Event) {
         <header class="panel-heading">
           <div>
             <span class="eyebrow accent">{{ t('aiResult') }}</span>
-            <p class="small muted">{{ selected.ai_source }}</p>
+            <p class="small muted">
+              <bdi>{{ selected.ai_source }}</bdi>
+            </p>
           </div>
           <button @click="emit('copy', 'ai')">
             <AppIcon :name="copied === 'ai' ? 'check' : 'copy'" :size="16" />{{

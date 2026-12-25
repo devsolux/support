@@ -6,7 +6,10 @@ const desktop = isTauri();
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { canSendToAi, selectedAiModel } from './domain/editor';
 import { PROVIDER_NAMES, type AiAction, type AiRequest, type Note, type Settings } from './domain/types';
+import { textDirection } from './domain/language';
 import { duration, type Page } from './domain/workbench';
+import { useFormat } from './composables/useFormat';
+import { useValidationMessages } from './composables/useValidationMessages';
 import { useWorkspace } from './composables/useWorkspace';
 import { useWorkbench } from './composables/useWorkbench';
 import AppIcon from './components/AppIcon.vue';
@@ -24,9 +27,12 @@ import DeliveryView from './views/DeliveryView.vue';
 import HealthView from './views/HealthView.vue';
 
 const { t, locale } = useI18n();
+const { number } = useFormat();
+useValidationMessages();
 const w = useWorkspace(closeWindow);
 const {
   data,
+  language,
   draft,
   selected,
   error,
@@ -41,6 +47,8 @@ const {
 } = w;
 const wb = useWorkbench(w.fail);
 const { data: workbench, loading: workbenchLoading, initialized: workbenchReady } = wb;
+// The saved language is known only after the first attempt to open the workspace. No text appears before that.
+const started = ref(false);
 const page = ref<Page>('overview');
 const viewDirty = ref(false);
 const settingsDirty = ref(false);
@@ -186,12 +194,11 @@ watch([viewDirty, settingsDirty, backupDirty, dialog, pendingNavigation], () => 
   if (!closeBlocked.value && error.value?.code === 'settings_draft') error.value = null;
 });
 watch(
-  () => data.value?.settings.ui_locale,
+  language,
   (value) => {
-    if (value) {
-      locale.value = value;
-      document.documentElement.lang = value;
-    }
+    locale.value = value;
+    document.documentElement.lang = value;
+    document.documentElement.dir = textDirection(value);
   },
   { immediate: true },
 );
@@ -205,6 +212,7 @@ watch(
 );
 async function initialize() {
   await w.initialize();
+  started.value = true;
   if (ready.value) await wb.initialize();
 }
 function navigationAllowed(continuation?: () => Promise<void>) {
@@ -407,11 +415,17 @@ async function refreshAll() {
 }
 </script>
 <template>
-  <div class="app-shell">
+  <div v-if="!started" class="boot-screen" aria-busy="true">
+    <span class="brand-mark large"><BrandMark :size="36" /></span>
+    <h1>Support</h1>
+    <span class="spinner" />
+  </div>
+  <div v-else class="app-shell">
     <a class="skip-link" href="#main-content">{{ t('skipToContent') }}</a>
     <aside class="sidebar" :aria-label="t('mainNavigation')">
       <div class="brand">
-        <span class="brand-mark"><BrandMark :size="24" /></span><strong>Support<span class="brand-dot">.</span></strong
+        <span class="brand-mark"><BrandMark :size="24" /></span
+        ><strong lang="en" dir="ltr">Support<span class="brand-dot">.</span></strong
         ><span class="version">1.0</span>
       </div>
       <button class="primary new-note-button" :disabled="!ready || pending" @click="newNote">
@@ -429,7 +443,7 @@ async function refreshAll() {
           @click="changePage(item.page)"
         >
           <AppIcon :name="item.icon" :size="19" /><span>{{ t(item.key) }}</span
-          ><span v-if="item.page === 'tickets' && openReviews" class="nav-count">{{ openReviews }}</span>
+          ><span v-if="item.page === 'tickets' && openReviews" class="nav-count">{{ number(openReviews) }}</span>
         </button>
       </nav>
       <div class="sidebar-bottom">
@@ -483,7 +497,7 @@ async function refreshAll() {
             <p>{{ errorMessage }}</p>
             <details>
               <summary>{{ t('details') }}</summary>
-              <p>{{ error.code }}: {{ error.message }}</p>
+              <p lang="en" dir="ltr">{{ error.code }}: {{ error.message }}</p>
             </details>
             <div v-if="error.code === 'conflict' && dirty" class="button-row">
               <button @click="copy('text')">{{ t('copy') }}</button><button @click="w.discardDraft">
@@ -632,7 +646,8 @@ async function refreshAll() {
           <span :style="{ width: `${Math.min(1, Math.max(0, data.recording.level)) * 100}%` }" />
         </div>
         <div class="capture-controls">
-          <span v-if="!recordingActive" class="shortcut-hint"><kbd>⌘ / Ctrl</kbd><kbd>⇧</kbd><kbd>Space</kbd></span
+          <span v-if="!recordingActive" class="shortcut-hint"
+            ><kbd>⌘ / Ctrl</kbd><kbd>⇧</kbd><kbd>{{ t('spaceKey') }}</kbd></span
           ><button
             v-if="recordingActive"
             class="icon-button"

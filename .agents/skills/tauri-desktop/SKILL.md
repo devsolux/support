@@ -47,7 +47,7 @@ Validate on the Rust side, even when the frontend validates too. The frontend ch
 
 ## Events
 
-Emit with `app.emit_to("main", "support:<name>", payload)` so nothing else receives workspace data. Each event needs an `eventChecks` entry, or `listen` in `src/native.ts` reports an error instead of calling the handler. Current names are `note`, `note-deleted`, `recording`, `settings`, `ai-state`, `close-requested`, `reload`, and `workbench`. Prefer a revision number in an event and a follow-up snapshot, as `support:workbench` does, over large pushed payloads.
+Emit with `app.emit_to("main", "support:<name>", payload)` so nothing else receives workspace data. Each event needs an `eventChecks` entry, or `listen` in `src/native.ts` reports an error instead of calling the handler. Current names are `note`, `note-deleted`, `recording`, `settings`, `system-language`, `ai-state`, `close-requested`, `reload`, and `workbench`. Prefer a revision number in an event and a follow-up snapshot, as `support:workbench` does, over large pushed payloads.
 
 ## Permissions and CSP
 
@@ -85,7 +85,7 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 
 - Closing the window emits `support:close-requested`, and the frontend decides. `finish_close` is the only way out, so drafts and active jobs get a chance to resolve.
 - macOS's predefined Quit item would skip `ExitRequested`. `main_menu` in `lib.rs` replaces it with a custom item for that reason, so keep that path when editing menus.
-- Tray and menu labels come from `native_locale::text`, which compiles in `src/locales/*.json`. `update_tray_language` runs after a locale change.
+- Tray and menu labels come from `native_locale::text`, which compiles in `src/locales/*.json`. Take the language from `AppCore::language`, never from `settings.ui_locale`, which can be `auto`. `update_tray_language` runs after a locale change and when the window gets the focus.
 - The global shortcut may fail to register. Report that through `shortcut_available`; do not treat it as fatal.
 - Single-instance activation calls `show_main`.
 

@@ -1,4 +1,4 @@
-@layer reset, theme, base, layout, components, responsive;
+@layer reset, theme, base, layout, components, responsive, language;
 @layer reset {
   *,
   *::before,
@@ -283,7 +283,8 @@
     padding: 12px 16px;
     border-inline-start: 3px solid var(--accent-line);
     background: var(--surface-soft);
-    border-radius: 0 7px 7px 0;
+    border-start-end-radius: 7px;
+    border-end-end-radius: 7px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--type-body);
@@ -466,7 +467,7 @@
   .skip-link {
     position: fixed;
     top: -100px;
-    left: 20px;
+    inset-inline-start: 20px;
     background: var(--surface);
     color: var(--text);
     padding: 12px 18px;
@@ -489,6 +490,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     width: 37px;
     height: 39px;
     background: var(--accent);
@@ -520,6 +522,7 @@
     width: 100%;
     min-height: 42px;
     justify-content: flex-start;
+    text-align: start;
     margin-bottom: 29px;
     box-shadow: 0 3px 8px var(--accent-glow);
   }
@@ -659,7 +662,8 @@
   }
   .command-trigger kbd {
     border: 0;
-    padding: 0 0 0 15px;
+    padding: 0;
+    padding-inline-start: 15px;
   }
   .eyebrow {
     color: var(--muted);
@@ -2693,5 +2697,45 @@
       box-shadow: none;
       break-inside: avoid;
     }
+  }
+}
+@layer language {
+  /* Shortcuts, codes, and identifiers read from left to right in every language. */
+  kbd,
+  code,
+  .keycap,
+  .technical-code,
+  .ticket-id,
+  .model-chip,
+  .shortcut-hint {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  /* An empty field has no text that could set its direction, so its placeholder follows the interface. */
+  :is(input, textarea)[dir='auto']:placeholder-shown {
+    direction: inherit;
+  }
+  [dir='rtl'] .directional {
+    transform: scaleX(-1);
+  }
+  /* In a list row the title stays beside its details, whatever language it is written in. */
+  [dir='rtl'] button [dir='auto'] {
+    text-align: right;
+  }
+  [dir='rtl'] :is(.ticket-list-item, .knowledge-list-item).selected {
+    box-shadow: inset -3px 0 var(--accent);
+  }
+  /* Letters of Arabic words are joined, so spacing tears them apart. The script also needs more size and height. */
+  :root:lang(ar) {
+    --type-label: 12px;
+    --type-footnote: 12px;
+    --type-callout: 13px;
+    --type-body: 14px;
+  }
+  :lang(ar) {
+    letter-spacing: normal;
+  }
+  :is(h1, h2, h3, strong):lang(ar) {
+    line-height: 1.5;
   }
 }

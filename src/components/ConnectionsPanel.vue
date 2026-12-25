@@ -15,7 +15,7 @@ const baseline = ref(clone(props.settings));
 const recipientText = ref<Record<string, { to: string; cc: string }>>({});
 const password = ref('');
 const busy = ref(false);
-const notice = ref('');
+const notice = ref<'' | 'settingsSaved' | 'credentialRemoved' | 'keySaved' | 'smtpTestPassed' | 'smtpTestFailed'>('');
 function recipientDraft() {
   recipientText.value = Object.fromEntries(
     draft.value.departments.map((item) => [item.id, { to: item.to.join(', '), cc: item.cc.join(', ') }]),
@@ -105,7 +105,7 @@ async function save() {
     draft.value = saved;
     recipientDraft();
     emit('reload');
-    notice.value = t('settingsSaved');
+    notice.value = 'settingsSaved';
   });
 }
 async function savePassword(remove = false) {
@@ -115,13 +115,13 @@ async function savePassword(remove = false) {
   await run(async () => {
     await invoke('save_smtp_secret', { password: secret, remove });
     emit('reload');
-    notice.value = t(remove ? 'credentialRemoved' : 'keySaved');
+    notice.value = remove ? 'credentialRemoved' : 'keySaved';
   });
 }
 async function testConnection() {
   await run(async () => {
     const connected = await invoke<boolean>('test_smtp');
-    notice.value = t(connected ? 'smtpTestPassed' : 'smtpTestFailed');
+    notice.value = connected ? 'smtpTestPassed' : 'smtpTestFailed';
   });
 }
 </script>
@@ -136,6 +136,7 @@ async function testConnection() {
           >{{ t('smtpHost')
           }}<input
             v-model="draft.smtp.host"
+            dir="ltr"
             maxlength="253"
             autocomplete="off"
             spellcheck="false"
@@ -152,12 +153,13 @@ async function testConnection() {
           }}<input
             v-model="draft.smtp.from"
             type="email"
+            dir="ltr"
             maxlength="320"
             autocomplete="off"
             placeholder="intake@example.com" /></label
         ><label
           >{{ t('smtpUsername')
-          }}<input v-model="draft.smtp.username" maxlength="320" autocomplete="off" spellcheck="false"
+          }}<input v-model="draft.smtp.username" dir="ltr" maxlength="320" autocomplete="off" spellcheck="false"
         /></label>
       </div>
       <div class="credential-header">
@@ -169,6 +171,7 @@ async function testConnection() {
         id="smtp-password"
         v-model="password"
         type="password"
+        dir="ltr"
         autocomplete="new-password"
         maxlength="4096"
         spellcheck="false"
@@ -213,7 +216,7 @@ async function testConnection() {
         <div class="form-grid">
           <label
             >{{ t('departmentName')
-            }}<input v-model="department.name" v-max-bytes="120" maxlength="120" required /></label
+            }}<input v-model="department.name" dir="auto" v-max-bytes="120" maxlength="120" required /></label
           ><label
             >{{ t('priority') }}<input v-model.number="department.priority" type="number" min="0" max="100000" required
           /></label>
@@ -222,6 +225,7 @@ async function testConnection() {
           >{{ t('toRecipients')
           }}<textarea
             v-model="recipientText[department.id].to"
+            dir="auto"
             rows="2"
             maxlength="9600"
             required
@@ -231,6 +235,7 @@ async function testConnection() {
           >{{ t('ccRecipients')
           }}<textarea
             v-model="recipientText[department.id].cc"
+            dir="auto"
             rows="2"
             maxlength="9600"
             :placeholder="t('optional')"
@@ -249,7 +254,7 @@ async function testConnection() {
       </button>
     </fieldset>
     <div class="settings-actions">
-      <p class="help" role="status">{{ notice || (dirty ? t('unsaved') : '') }}</p>
+      <p class="help" role="status">{{ notice ? t(notice) : dirty ? t('unsaved') : '' }}</p>
       <button type="button" :disabled="busy || !dirty" @click="discard">{{ t('discard') }}</button><button
         class="primary"
         :disabled="busy || !settingsDirty"

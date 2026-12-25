@@ -1,18 +1,32 @@
 import { test, expect, type Page } from '@playwright/test';
-import { workspace } from '../fixtures/workspace';
+import { filledWorkbench, workspace } from '../fixtures/workspace';
 import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
 import en from '../../src/locales/en.json' with { type: 'json' };
 import de from '../../src/locales/de.json' with { type: 'json' };
 import tr from '../../src/locales/tr.json' with { type: 'json' };
 import es from '../../src/locales/es.json' with { type: 'json' };
 import fr from '../../src/locales/fr.json' with { type: 'json' };
+import ar from '../../src/locales/ar.json' with { type: 'json' };
 import uk from '../../src/locales/uk.json' with { type: 'json' };
 import ru from '../../src/locales/ru.json' with { type: 'json' };
 
 // Explicit browser test adapter. This module is never imported by application code.
-async function mockDesktop(page: Page, locale = 'en', theme = 'system', failSettingsSave = false) {
+// The saved settings and the system language live outside the page, so page.reload() is a restart of the app.
+async function mockDesktop(
+  page: Page,
+  locale = 'en',
+  theme = 'system',
+  failSettingsSave = false,
+  workbench = structuredClone(EMPTY_WORKBENCH),
+) {
   const data = workspace();
   data.settings.speech_threshold = Math.fround(data.settings.speech_threshold);
+  const computer = { system: 'en', settings: null as unknown };
+  await page.exposeFunction('__SUPPORT_TEST_SYSTEM__', () => computer.system);
+  await page.exposeFunction(
+    '__SUPPORT_TEST_SETTINGS__',
+    (value?: unknown) => (computer.settings = value ?? computer.settings),
+  );
   await page.addInitScript(
     ({ data, workbench, locale, theme, failSettingsSave }) => {
       data.settings.ui_locale = locale as typeof data.settings.ui_locale;
@@ -20,6 +34,10 @@ async function mockDesktop(page: Page, locale = 'en', theme = 'system', failSett
       const callbacks = new Map<number, (value: unknown) => void>();
       let next = 1;
       const calls: string[] = [];
+      const computer = window as unknown as {
+        __SUPPORT_TEST_SYSTEM__: () => Promise<string>;
+        __SUPPORT_TEST_SETTINGS__: (value?: unknown) => Promise<typeof data.settings | null>;
+      };
       Object.assign(window, {
         __SUPPORT_TEST_CALLS__: calls,
         __TAURI_INTERNALS__: {
@@ -36,7 +54,10 @@ async function mockDesktop(page: Page, locale = 'en', theme = 'system', failSett
                 return next++;
               case 'plugin:event|unlisten':
                 return null;
+              case 'system_language':
+                return computer.__SUPPORT_TEST_SYSTEM__();
               case 'bootstrap':
+                data.settings = (await computer.__SUPPORT_TEST_SETTINGS__()) ?? data.settings;
                 return structuredClone(data);
               case 'workbench_snapshot':
                 return structuredClone(workbench);
@@ -60,6 +81,7 @@ async function mockDesktop(page: Page, locale = 'en', theme = 'system', failSett
                 if (failSettingsSave) throw { code: 'storage', message: 'Synthetic save failure' };
                 data.settings = args.settings as typeof data.settings;
                 data.settings.speech_threshold = Math.fround(data.settings.speech_threshold);
+                await computer.__SUPPORT_TEST_SETTINGS__(data.settings);
                 return structuredClone(data.settings);
               case 'save_integrations':
                 workbench.integrations = args.settings as typeof workbench.integrations;
@@ -93,8 +115,9 @@ async function mockDesktop(page: Page, locale = 'en', theme = 'system', failSett
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
       });
     },
-    { data, workbench: EMPTY_WORKBENCH, locale, theme, failSettingsSave },
+    { data, workbench, locale, theme, failSettingsSave },
   );
+  return computer;
 }
 
 test('browser-only mode explains the missing native runtime', async ({ page }) => {
@@ -272,7 +295,95 @@ test('editing, autosave, navigation, palette Escape and modal focus work in the 
   expect(errors).toEqual([]);
 });
 
-for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, uk, ru })) {
+const languageSelect = (page: Page, label: string) => page.getByRole('combobox', { name: label, exact: true });
+const expectLanguage = async (page: Page, language: string) => {
+  await expect(page.locator('html')).toHaveAttribute('lang', language);
+  await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
+};
+
+test('the language can be chosen with the keyboard, survives a restart, and returns to Automatic', async ({ page }) => {
+  const computer = await mockDesktop(page, 'auto');
+  computer.system = 'de';
+  await page.goto('/');
+  await expectLanguage(page, 'de');
+  await navButton(page, de.settings).click();
+  const german = languageSelect(page, de.interfaceLanguage);
+  await expect(german).toHaveValue('auto');
+  await expect(german).toHaveAccessibleDescription(new RegExp('Aktive Sprache: Deutsch'));
+  await german.focus();
+  await page.keyboard.type('Fran');
+  await expectLanguage(page, 'fr');
+  await expect(languageSelect(page, fr.interfaceLanguage)).toBeFocused();
+  computer.system = 'tr';
+  await page.reload();
+  await expectLanguage(page, 'fr');
+  await navButton(page, fr.settings).click();
+  await languageSelect(page, fr.interfaceLanguage).selectOption('auto');
+  await expectLanguage(page, 'tr');
+  await expect(page.locator('#language-help')).toContainText('Etkin dil: Türkçe');
+  await page.reload();
+  await expectLanguage(page, 'tr');
+  await navButton(page, tr.settings).click();
+  await expect(languageSelect(page, tr.interfaceLanguage)).toHaveValue('auto');
+});
+
+test('switching to Arabic and back while editing keeps the form, the page, and the dialogs', async ({ page }) => {
+  await mockDesktop(page);
+  await page.goto('/');
+  await navButton(page, en.settings).click();
+  await page.getByRole('combobox', { name: en.theme, exact: true }).selectOption('light');
+  await page.getByRole('button', { name: en.addTrunk, exact: true }).click();
+  await page.getByLabel(en.connectionName, { exact: true }).fill('Unsaved synthetic connection');
+  await languageSelect(page, en.interfaceLanguage).selectOption('ar');
+  await expectLanguage(page, 'ar');
+  await expect(navButton(page, ar.settings)).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByLabel(ar.connectionName, { exact: true })).toHaveValue('Unsaved synthetic connection');
+  await expect(page.getByRole('combobox', { name: ar.theme, exact: true })).toHaveValue('light');
+  await expect(page.locator('.settings-actions')).toContainText(ar.unsaved);
+  await navButton(page, ar.library).click();
+  const dialog = page.getByRole('dialog', { name: ar.unsavedChanges });
+  await expect(dialog).toHaveCSS('direction', 'rtl');
+  await dialog.getByRole('button', { name: ar.cancel, exact: true }).click();
+  await languageSelect(page, ar.interfaceLanguage).selectOption('en');
+  await expectLanguage(page, 'en');
+  await expect(page.getByLabel(en.connectionName, { exact: true })).toHaveValue('Unsaved synthetic connection');
+  await expect(page.getByRole('combobox', { name: en.theme, exact: true })).toHaveValue('light');
+  await navButton(page, en.library).click();
+  await expect(page.getByRole('dialog', { name: en.unsavedChanges })).toHaveCSS('direction', 'ltr');
+});
+
+test('a language that cannot be saved is not shown as chosen', async ({ page }) => {
+  await mockDesktop(page, 'en', 'system', true);
+  await page.goto('/');
+  await navButton(page, en.settings).click();
+  await languageSelect(page, en.interfaceLanguage).selectOption('ar');
+  await expect(page.locator('.error-banner')).toBeVisible();
+  await expect(languageSelect(page, en.interfaceLanguage)).toHaveValue('en');
+  await expectLanguage(page, 'en');
+  await navButton(page, en.library).click();
+  await expect(navButton(page, en.library)).toHaveAttribute('aria-current', 'page');
+});
+
+test('Arabic mirrors the layout and its arrows, and technical values keep their direction', async ({ page }) => {
+  await mockDesktop(page, 'ar', 'light', false, filledWorkbench());
+  await page.goto('/');
+  const left = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
+  for (const width of [800, 1360]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await left('.sidebar')).toBeGreaterThan(await left('main'));
+  }
+  await expect(page.locator('.directional').first()).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)');
+  await navButton(page, ar.handoffs).click();
+  const recipient = page.getByText('sales@example.test', { exact: true });
+  await expect(recipient).toHaveCSS('direction', 'ltr');
+  await expect(page.locator('main')).toContainText('#3f2a9c10');
+  // The tab order follows the reading order: the first items of the navigation come first.
+  await page.locator('.sidebar .main-nav button').first().focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.sidebar .main-nav button').nth(1)).toBeFocused();
+});
+
+for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, ar, uk, ru })) {
   for (const theme of ['dark', 'light'] as const) {
     test(`${locale}/${theme}: pages and SIP forms fit the minimum viewport with offline assets`, async ({ page }) => {
       await mockDesktop(page, locale, theme);
@@ -285,6 +396,7 @@ for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, uk, ru }))
       });
       await page.goto('/');
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
       for (const label of [
         messages.overview,
         messages.library,

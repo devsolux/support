@@ -351,13 +351,13 @@ pub async fn import_text(
                 "Select a supported import destination.",
             ));
         }
-        let title = crate::native_locale::text(&core.settings()?.ui_locale, "importText");
+        let title = crate::native_locale::text(core.language()?, "importText");
         let Some(file) = app
             .dialog()
             .file()
             .set_title(title)
             .add_filter(
-                crate::native_locale::text(&core.settings()?.ui_locale, "textFiles"),
+                crate::native_locale::text(core.language()?, "textFiles"),
                 &["txt", "md"],
             )
             .blocking_pick_file()

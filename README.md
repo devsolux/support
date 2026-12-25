@@ -60,7 +60,8 @@ Support runs entirely on your computer. There is no Support account, sign-in, li
 ### Interface
 
 - Light, dark, and system appearance.
-- Seven bundled interface languages: English, German, Turkish, Spanish, French, Ukrainian, and Russian. Interface language and speech language are independent.
+- Eight bundled interface languages: English, German, Turkish, Spanish, French, Arabic with a right-to-left layout, Ukrainian, and Russian. Interface language and speech language are independent.
+- The interface follows the preferred languages of the operating system, in their order, and uses English when none is supported. A language chosen in Settings always wins. **Automatic** returns to the system language.
 - Local SVG icons and system fonts. Nothing loads from a CDN.
 - Leaving edited settings or a connection, or quitting, offers **Cancel** or **Discard changes**. Active saves finish first, and discarding a SIP draft cancels its check before leaving.
 

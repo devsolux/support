@@ -3,12 +3,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
 import type { Delivery, Workbench } from '../domain/workbench';
+import { useFormat } from '../composables/useFormat';
 import AppIcon from '../components/AppIcon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import ConnectionsPanel from '../components/ConnectionsPanel.vue';
 const props = defineProps<{ workbench: Workbench }>();
 const emit = defineEmits<{ error: [value: unknown]; reload: []; dirty: [value: boolean] }>();
-const { t, locale } = useI18n();
+const { t } = useI18n();
+const { date: format, number } = useFormat();
 const tab = ref<'outbox' | 'connections'>('outbox');
 const filter = ref<'all' | 'attention' | 'submitted'>('all');
 const connectionDirty = ref(false);
@@ -59,7 +61,7 @@ function discardAndChangeTab() {
   tab.value = 'outbox';
 }
 function date(value: number) {
-  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(value);
+  return format(value, { dateStyle: 'medium', timeStyle: 'short' });
 }
 function open(delivery: Delivery, action: 'retry' | 'cancel') {
   acknowledged.value = false;
@@ -103,7 +105,7 @@ async function apply() {
         :aria-current="tab === 'outbox' ? 'page' : undefined"
         @click="changeTab('outbox')"
       >
-        {{ t('outbox') }}<span>{{ workbench.deliveries.length }}</span></button
+        {{ t('outbox') }}<span>{{ number(workbench.deliveries.length) }}</span></button
       ><button
         :class="{ active: tab === 'connections' }"
         :aria-current="tab === 'connections' ? 'page' : undefined"
@@ -127,19 +129,19 @@ async function apply() {
           <div class="stat-label">
             <span>{{ t('pending') }}</span><AppIcon name="clock" :size="18" />
           </div>
-          <strong>{{ summary.pending }}</strong>
+          <strong>{{ number(summary.pending) }}</strong>
         </article>
         <article class="stat-card">
           <div class="stat-label">
             <span>{{ t('needsAttention') }}</span><AppIcon name="alert" :size="18" />
           </div>
-          <strong>{{ summary.attention }}</strong>
+          <strong>{{ number(summary.attention) }}</strong>
         </article>
         <article class="stat-card">
           <div class="stat-label">
             <span>{{ t('submitted') }}</span><AppIcon name="checkCircle" :size="18" />
           </div>
-          <strong>{{ summary.submitted }}</strong>
+          <strong>{{ number(summary.submitted) }}</strong>
         </article>
       </div>
       <div class="notice-banner">
@@ -186,21 +188,25 @@ async function apply() {
           <tbody>
             <tr v-for="job in jobs" :key="job.id">
               <td>
-                <strong>{{ job.recipient }}</strong><small>{{ date(job.updated_at) }}</small>
+                <strong
+                  ><bdi dir="ltr">{{ job.recipient }}</bdi></strong
+                ><small>{{ date(job.updated_at) }}</small>
                 <details>
                   <summary>{{ t('receiptDetails') }}</summary>
                   <p class="technical-code">{{ job.message_id }}</p>
                   <p v-if="job.error_code" class="technical-code">{{ job.error_code }}</p>
-                  <p v-if="job.state === 'pending'">{{ t('nextAttempt') }}: {{ date(job.next_attempt) }}</p>
+                  <p v-if="job.state === 'pending'">{{ t('nextAttempt', { date: date(job.next_attempt) }) }}</p>
                 </details>
               </td>
               <td>
-                {{ job.department }}<small>#{{ job.ticket_id.slice(0, 8) }}</small>
+                <bdi>{{ job.department }}</bdi><small
+                  ><bdi dir="ltr">#{{ job.ticket_id.slice(0, 8) }}</bdi></small
+                >
               </td>
               <td>
                 <span class="badge" :class="job.state">{{ t(job.state) }}</span>
               </td>
-              <td>{{ job.attempts }}</td>
+              <td>{{ number(job.attempts) }}</td>
               <td>
                 <div class="button-row">
                   <button

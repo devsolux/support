@@ -1,6 +1,6 @@
 import { createApp } from 'vue';
 import App from './App.vue';
-import { i18n } from './locales';
+import { createInterfaceI18n } from './locales';
 import './style.css';
 
-createApp(App).use(i18n).mount('#app');
+createApp(App).use(createInterfaceI18n()).mount('#app');

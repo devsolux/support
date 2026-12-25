@@ -22,6 +22,7 @@ beforeEach(() => {
   ipc.listen.mockReset().mockResolvedValue(ipc.cleanup);
   ipc.invoke.mockImplementation(async (command) => {
     if (command === 'bootstrap') return workspace();
+    if (command === 'system_language') return 'en';
     if (command === 'telephony_profiles') return [];
     if (command === 'telephony_snapshot') return { revision: 0, trunks: [], numbers: [], checks: [] };
     if (command === 'audio_devices') return [];
@@ -156,9 +157,8 @@ test('saving interface preferences preserves the independent speech language', a
   });
   wrappers.push(wrapper);
   await flushPromises();
-  await wrapper.find('select').setValue('de');
   ipc.invoke.mockResolvedValueOnce({ ...settings(), ui_locale: 'de' });
-  await wrapper.find('form').trigger('submit');
+  await wrapper.find('select').setValue('de');
   await flushPromises();
   expect(ipc.invoke).toHaveBeenCalledWith('save_settings', { settings: { ...settings(), ui_locale: 'de' } });
   expect(wrapper.emitted('saved')?.[0]?.[0]).toMatchObject({ ui_locale: 'de', speech_language: 'tr' });
@@ -201,11 +201,12 @@ test('a settings event with reordered keys does not mark the saved form dirty', 
 
 test('background settings refreshes preserve edits and discard adopts the latest saved values', async () => {
   const wrapper = await openSettings();
-  await wrapper.find('select').setValue('de');
-  await wrapper.setProps({ settings: { ...settings(), theme: 'dark' } });
-  expect(wrapper.find('select').element).toHaveProperty('value', 'de');
+  await wrapper.findAll('select')[1]!.setValue('light');
+  await wrapper.setProps({ settings: { ...settings(), ui_locale: 'tr', theme: 'dark' } });
+  expect(wrapper.find('select').element).toHaveProperty('value', 'tr');
+  expect(wrapper.findAll('select')[1]!.element).toHaveProperty('value', 'light');
   await wrapper.find('.settings-actions button').trigger('click');
-  expect(wrapper.find('select').element).toHaveProperty('value', 'en');
+  expect(wrapper.find('select').element).toHaveProperty('value', 'tr');
   expect(wrapper.findAll('select')[1]!.element).toHaveProperty('value', 'dark');
   expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
 });
@@ -225,13 +226,13 @@ test('native close requests use the supplied unsaved-changes confirmation handle
 
 test('a saved settings acknowledgement clears dirty state before a parent refresh, and later edits clear the notice', async () => {
   const wrapper = await openSettings();
-  await wrapper.find('select').setValue('de');
-  ipc.invoke.mockResolvedValueOnce({ ...settings(), ui_locale: 'de' });
+  await wrapper.findAll('select')[1]!.setValue('dark');
+  ipc.invoke.mockResolvedValueOnce({ ...settings(), theme: 'dark' });
   await wrapper.find('form').trigger('submit');
   await flushPromises();
   expect(wrapper.emitted('dirty')?.at(-1)).toEqual([false]);
   expect(wrapper.find('.settings-actions').text()).toContain(en.settingsSaved);
-  await wrapper.find('select').setValue('fr');
+  await wrapper.findAll('select')[1]!.setValue('light');
   expect(wrapper.find('.settings-actions').text()).toContain(en.unsaved);
   expect(wrapper.find('.settings-actions').text()).not.toContain(en.settingsSaved);
 });

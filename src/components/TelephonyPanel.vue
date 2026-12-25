@@ -13,11 +13,13 @@ import {
   type TelephonySnapshot,
   type TrunkConfig,
 } from '../domain/telephony';
+import { useFormat } from '../composables/useFormat';
 import { vMaxBytes } from '../composables/maxBytes';
 const emit = defineEmits<{ dirty: [value: boolean] }>();
-const { t, te } = useI18n();
+const { t, te, locale } = useI18n();
+const { number } = useFormat();
 // Non-telephony codes (vault_locked, invalid_payload) have no SIP label; never show raw codes.
-const label = (code: string) => (te(code) ? t(code) : t('sip_internal'));
+const label = (code: string) => (te(code, 'en') ? t(code) : t('sip_internal'));
 const section = ref('sipTrunks');
 const sections = ['sipTrunks', 'phoneNumbers', 'telephonyDiagnostics'];
 const profiles = ref<ProviderProfile[]>([]);
@@ -47,12 +49,14 @@ const checking = computed(() => check.value?.phase === 'checking');
 const selectedProfile = computed(() => profiles.value.find((p) => p.id === trunk.value?.profile_id));
 const filteredTrunks = computed(() =>
   snapshot.value.trunks.filter((s) =>
-    `${s.config.name} ${s.config.profile_id}`.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()),
+    `${s.config.name} ${s.config.profile_id}`
+      .toLocaleLowerCase(locale.value)
+      .includes(query.value.toLocaleLowerCase(locale.value)),
   ),
 );
 const filteredPhones = computed(() =>
   snapshot.value.numbers.filter((n) =>
-    `${n.e164} ${n.edit.label}`.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()),
+    `${n.e164} ${n.edit.label}`.toLocaleLowerCase(locale.value).includes(query.value.toLocaleLowerCase(locale.value)),
   ),
 );
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -293,15 +297,17 @@ async function commitImport() {
     <p v-if="notice" role="status">{{ t(notice) }}</p>
     <template v-if="section === 'sipTrunks'">
       <div v-if="!trunk" class="button-row">
-        <label>{{ t('searchAction') }}<input v-model="query" type="search" /></label
+        <label>{{ t('searchAction') }}<input v-model="query" type="search" dir="auto" /></label
         ><button type="button" :disabled="busy" @click="editTrunk()">{{ t('addTrunk') }}</button>
       </div>
       <p v-if="!trunk && !snapshot.trunks.length" class="empty-state">{{ t('noTrunks') }}</p>
       <ul v-if="!trunk" class="telephony-list">
         <li v-for="s in filteredTrunks" :key="s.config.id">
           <div>
-            <strong>{{ s.config.name }}</strong>
-            <p>{{ profiles.find((p) => p.id === s.config.profile_id)?.product }}</p>
+            <strong dir="auto">{{ s.config.name }}</strong>
+            <p>
+              <bdi>{{ profiles.find((p) => p.id === s.config.profile_id)?.product }}</bdi>
+            </p>
             <span class="badge">{{ t(s.signaling ? 'sip_checked' : 'sip_signaling_unverified') }}</span>
             <span class="badge warning">{{ t('sip_voice_unavailable') }}</span>
           </div>
@@ -322,7 +328,8 @@ async function commitImport() {
           <legend>{{ t('sipTrunks') }}</legend>
           <div class="form-grid">
             <label
-              >{{ t('connectionName') }}<input v-model="trunk.name" v-max-bytes="100" maxlength="100" required
+              >{{ t('connectionName')
+              }}<input v-model="trunk.name" dir="auto" v-max-bytes="100" maxlength="100" required
             /></label>
             <label
               >{{ t('providerProduct')
@@ -335,14 +342,15 @@ async function commitImport() {
           <p class="help">{{ t(trunk.mode === 'direct' ? 'directInboundHint' : 'registrationHint') }}</p>
           <template v-if="trunk.mode === 'registration'">
             <div class="form-grid">
-              <label>{{ t('registrarHost') }}<input v-model="trunk.registrar" maxlength="253" required /></label
+              <label
+                >{{ t('registrarHost') }}<input v-model="trunk.registrar" dir="ltr" maxlength="253" required /></label
               ><label
                 >{{ t('port') }}<input v-model.number="trunk.port" type="number" min="1" max="65535" required
               /></label>
-              <label>{{ t('sipIdentity') }}<input v-model="trunk.identity" maxlength="128" required /></label
+              <label>{{ t('sipIdentity') }}<input v-model="trunk.identity" dir="ltr" maxlength="128" required /></label
               ><label
                 >{{ t('authenticationUsername')
-                }}<input v-model="trunk.username" maxlength="128" required autocomplete="off"
+                }}<input v-model="trunk.username" dir="ltr" maxlength="128" required autocomplete="off"
               /></label>
               <label
                 >{{ t('secretEdit')
@@ -354,17 +362,17 @@ async function commitImport() {
               >
               <label v-if="secretAction === 'replace'"
                 >{{ t('password')
-                }}<input v-model="password" type="password" maxlength="1024" autocomplete="new-password"
+                }}<input v-model="password" type="password" dir="ltr" maxlength="1024" autocomplete="new-password"
               /></label>
             </div>
           </template>
           <div class="form-grid">
             <label
               >{{ t('sipBind')
-              }}<input v-model="trunk.bind" maxlength="64" placeholder="192.0.2.10:5060" required /></label
+              }}<input v-model="trunk.bind" dir="ltr" maxlength="64" placeholder="192.0.2.10:5060" required /></label
             ><label
               >{{ t('sipAdvertised')
-              }}<input v-model="trunk.advertised" maxlength="64" placeholder="203.0.113.10:5060" required
+              }}<input v-model="trunk.advertised" dir="ltr" maxlength="64" placeholder="203.0.113.10:5060" required
             /></label>
             <label
               >{{ t('sipTransport')
@@ -378,14 +386,16 @@ async function commitImport() {
               >{{ t('sipRenewal') }}<input v-model.number="trunk.renewal_seconds" type="number" min="60" max="3600"
             /></label>
           </div>
-          <label>{{ t('sipTrustedIps') }}<textarea v-model="trusted" rows="3" maxlength="4096" required /></label>
+          <label
+            >{{ t('sipTrustedIps') }}<textarea v-model="trusted" dir="ltr" rows="3" maxlength="4096" required />
+          </label>
           <p class="help">{{ t('sipTrustHint') }}</p>
           <label v-if="trunk.transport === 'tls'"
-            >{{ t('sipTlsCa') }}<textarea v-model="trunk.tls_ca_pem" rows="4" maxlength="128000" required />
+            >{{ t('sipTlsCa') }}<textarea v-model="trunk.tls_ca_pem" dir="ltr" rows="4" maxlength="128000" required />
           </label>
           <label v-if="trunk.mode === 'direct'"
             >{{ t('diagnosticNumber')
-            }}<input v-model="trunk.diagnostic_number" maxlength="80" placeholder="+12025550123" required
+            }}<input v-model="trunk.diagnostic_number" dir="ltr" maxlength="80" placeholder="+12025550123" required
           /></label>
           <label class="check-row"><input v-model="trunk.enabled" type="checkbox" />{{ t('enableSignaling') }}</label>
           <label v-if="trunk.mode === 'registration'" class="check-row"
@@ -393,9 +403,8 @@ async function commitImport() {
           >
         </fieldset>
         <p v-if="check" role="status" aria-live="polite">
-          {{ t(`sip_${check.phase}`) }} · {{ check.duration_ms }} ms<span v-if="check.code">
-            — {{ label(check.code) }}</span
-          >
+          {{ t(`sip_${check.phase}`) }} · {{ number(check.duration_ms, { style: 'unit', unit: 'millisecond' })
+          }}<span v-if="check.code"> — {{ label(check.code) }}</span>
         </p>
         <div class="button-row">
           <button class="primary" type="submit" :disabled="busy || checking || !selectedProfile?.check_available">
@@ -424,7 +433,7 @@ async function commitImport() {
     </template>
     <template v-else-if="section === 'phoneNumbers'">
       <div v-if="!phone" class="button-row">
-        <label>{{ t('searchAction') }}<input v-model="query" type="search" /></label
+        <label>{{ t('searchAction') }}<input v-model="query" type="search" dir="auto" /></label
         ><button type="button" :disabled="busy || !!importText || !snapshot.trunks.length" @click="editPhone()">
           {{ t('addPhoneNumber') }}
         </button>
@@ -433,8 +442,12 @@ async function commitImport() {
       <ul v-if="!phone" class="telephony-list">
         <li v-for="n in filteredPhones" :key="n.edit.id">
           <div>
-            <strong>{{ n.e164 }}</strong>
-            <p>{{ n.edit.label }} · {{ n.edit.timezone }}</p>
+            <strong
+              ><bdi dir="ltr">{{ n.e164 }}</bdi></strong
+            >
+            <p>
+              <bdi>{{ n.edit.label }}</bdi> · <bdi dir="ltr">{{ n.edit.timezone }}</bdi>
+            </p>
             <span class="badge">{{ t('phoneValidFormat') }}</span>
             <span class="badge">{{ t(n.observed_at ? 'phoneRouteObserved' : 'phoneRouteUnverified') }}</span>
           </div>
@@ -450,9 +463,13 @@ async function commitImport() {
         <fieldset :disabled="busy">
           <legend>{{ t('phoneNumbers') }}</legend>
           <div class="form-grid">
-            <label>{{ t('publicNumber') }}<input v-model="phone.input" maxlength="80" required /></label
-            ><label>{{ t('parsingRegion') }}<input v-model="phone.region" maxlength="2" placeholder="DE" /></label>
-            <label>{{ t('extension') }}<input v-model="phone.extension" maxlength="12" inputmode="numeric" /></label
+            <label>{{ t('publicNumber') }}<input v-model="phone.input" dir="ltr" maxlength="80" required /></label
+            ><label
+              >{{ t('parsingRegion') }}<input v-model="phone.region" dir="ltr" maxlength="2" placeholder="DE"
+            /></label>
+            <label
+              >{{ t('extension')
+              }}<input v-model="phone.extension" dir="ltr" maxlength="12" inputmode="numeric" /></label
             ><label
               >{{ t('connectionName')
               }}<select v-model="phone.trunk_id" required>
@@ -462,18 +479,21 @@ async function commitImport() {
                 </option>
               </select></label
             >
-            <label>{{ t('label') }}<input v-model="phone.label" v-max-bytes="100" maxlength="100" /></label
+            <label>{{ t('label') }}<input v-model="phone.label" dir="auto" v-max-bytes="100" maxlength="100" /></label
             ><label
-              >{{ t('providerNumberId') }}<input v-model="phone.provider_id" v-max-bytes="128" maxlength="128"
+              >{{ t('providerNumberId')
+              }}<input v-model="phone.provider_id" dir="ltr" v-max-bytes="128" maxlength="128"
             /></label>
             <label
               >{{ t('businessTimezone')
-              }}<input v-model="phone.timezone" placeholder="Europe/Berlin" maxlength="80" required
+              }}<input v-model="phone.timezone" dir="ltr" placeholder="Europe/Berlin" maxlength="80" required
             /></label>
             <label
               >{{ t('speechLanguage')
               }}<select v-model="phone.speech_language">
-                <option v-for="l in SPEECH_LANGUAGES" :key="l" :value="l">{{ LANGUAGE_NAMES[l] }}</option>
+                <option v-for="l in SPEECH_LANGUAGES" :key="l" :value="l">
+                  {{ l === 'multi' ? t('multilingual') : LANGUAGE_NAMES[l] }}
+                </option>
               </select></label
             >
             <label
@@ -484,12 +504,21 @@ async function commitImport() {
             >
           </div>
           <label
-            >{{ t('greetingText') }}<textarea v-model="phone.greeting" v-max-bytes="2000" maxlength="2000" required />
+            >{{ t('greetingText')
+            }}<textarea v-model="phone.greeting" dir="auto" v-max-bytes="2000" maxlength="2000" required />
           </label>
           <p class="help">{{ t('phoneSavedDisabled') }}</p>
         </fieldset>
         <p v-if="normalized" role="status">
-          {{ t('normalizedNumber') }}: <strong>{{ normalized }}</strong> · {{ t('phoneValidFormat') }}
+          <i18n-t keypath="labelled" tag="span" scope="global"
+            ><template #label>{{ t('normalizedNumber') }}</template
+            ><template #value
+              ><strong
+                ><bdi dir="ltr">{{ normalized }}</bdi></strong
+              ></template
+            ></i18n-t
+          >
+          · {{ t('phoneValidFormat') }}
         </p>
         <div class="button-row">
           <button type="button" :disabled="busy || !phone.input.trim()" @click="run(normalizePhone)">
@@ -503,11 +532,16 @@ async function commitImport() {
         <p class="help">{{ t('phoneImportHint') }}</p>
         <label
           >{{ t('phoneImportData')
-          }}<textarea v-model="importText" :disabled="busy" maxlength="256000" rows="6" /></label
+          }}<textarea v-model="importText" dir="ltr" :disabled="busy" maxlength="256000" rows="6" /></label
         ><button type="button" :disabled="busy || !importText" @click="previewImport">{{ t('preview') }}</button>
         <ol v-if="importPreview">
           <li v-for="row in importPreview.rows" :key="row.row">
-            {{ row.row }}: {{ row.number?.e164 ?? t(row.error || 'phone_import_format') }}
+            <i18n-t keypath="labelled" tag="span" scope="global"
+              ><template #label>{{ number(row.row) }}</template
+              ><template #value
+                ><bdi>{{ row.number?.e164 ?? label(row.error || 'phone_import_format') }}</bdi></template
+              ></i18n-t
+            >
           </li>
         </ol>
         <div class="button-row">
@@ -527,11 +561,23 @@ async function commitImport() {
       <ul class="telephony-list">
         <li v-for="s in snapshot.trunks" :key="s.config.id">
           <div>
-            <strong>{{ s.config.name }}</strong>
-            <p>{{ t('signalingReadiness') }}: {{ t(s.signaling ? 'sip_checked' : 'sip_signaling_unverified') }}</p>
-            <p>{{ t('mediaReadiness') }}: {{ t('sip_voice_unavailable') }}</p>
-            <p>{{ t('admissionReadiness') }}: {{ t('disabled') }}</p>
-            <p>{{ t('sipBind') }}: {{ s.config.bind }}</p>
+            <strong dir="auto">{{ s.config.name }}</strong>
+            <p>
+              {{
+                t('labelled', {
+                  label: t('signalingReadiness'),
+                  value: t(s.signaling ? 'sip_checked' : 'sip_signaling_unverified'),
+                })
+              }}
+            </p>
+            <p>{{ t('labelled', { label: t('mediaReadiness'), value: t('sip_voice_unavailable') }) }}</p>
+            <p>{{ t('labelled', { label: t('admissionReadiness'), value: t('disabled') }) }}</p>
+            <i18n-t keypath="labelled" tag="p" scope="global"
+              ><template #label>{{ t('sipBind') }}</template
+              ><template #value
+                ><bdi dir="ltr">{{ s.config.bind }}</bdi></template
+              ></i18n-t
+            >
           </div>
         </li>
       </ul>

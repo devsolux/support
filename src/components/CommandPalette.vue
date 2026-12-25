@@ -87,6 +87,7 @@ onBeforeUnmount(() => {
         ref="input"
         v-model="query"
         role="combobox"
+        dir="auto"
         aria-autocomplete="list"
         :aria-controls="`${id}-results`"
         aria-expanded="true"

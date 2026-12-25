@@ -46,62 +46,123 @@ fn tray_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
 }
 
 #[cfg(target_os = "macos")]
-fn main_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    use tauri::menu::{AboutMetadata, PredefinedMenuItem, Submenu};
+fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::{
+        AboutMetadata, HELP_SUBMENU_ID, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID,
+    };
 
+    let label = |key: &str| native_locale::text(locale, key);
     // The predefined macOS Quit item calls NSApplication.terminate directly,
     // bypassing ExitRequested. Keep native editing/window menus, but send Quit
     // through the same draft and active-job checks as the tray and window.
-    let menu = Menu::default(app)?;
-    let quit = MenuItem::with_id(
+    let quit = MenuItem::with_id(app, "app-quit", label("quit"), true, Some("CmdOrCtrl+Q"))?;
+    let about = AboutMetadata {
+        name: Some(app.package_info().name.clone()),
+        version: Some(app.package_info().version.to_string()),
+        copyright: app.config().bundle.copyright.clone(),
+        authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
+        ..Default::default()
+    };
+    // The same menus as Menu::default, which has English titles only.
+    Menu::with_items(
         app,
-        "app-quit",
-        native_locale::text("en", "quit"),
-        true,
-        Some("CmdOrCtrl+Q"),
-    )?;
-    let application = Submenu::with_id_and_items(
-        app,
-        "support-app",
-        "Support",
-        true,
         &[
-            &PredefinedMenuItem::about(
+            &Submenu::with_id_and_items(
                 app,
-                None,
-                Some(AboutMetadata {
-                    name: Some(app.package_info().name.clone()),
-                    version: Some(app.package_info().version.to_string()),
-                    copyright: app.config().bundle.copyright.clone(),
-                    authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
-                    ..Default::default()
-                }),
+                "support-app",
+                "Support",
+                true,
+                &[
+                    &PredefinedMenuItem::about(app, Some(&label("menuAbout")), Some(about))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::services(app, Some(&label("menuServices")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::hide(app, Some(&label("menuHide")))?,
+                    &PredefinedMenuItem::hide_others(app, Some(&label("menuHideOthers")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &quit,
+                ],
             )?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
+            &Submenu::with_items(
+                app,
+                label("menuFile"),
+                true,
+                &[&PredefinedMenuItem::close_window(
+                    app,
+                    Some(&label("menuCloseWindow")),
+                )?],
+            )?,
+            &Submenu::with_items(
+                app,
+                label("menuEdit"),
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, Some(&label("menuUndo")))?,
+                    &PredefinedMenuItem::redo(app, Some(&label("menuRedo")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, Some(&label("menuCut")))?,
+                    &PredefinedMenuItem::copy(app, Some(&label("menuCopy")))?,
+                    &PredefinedMenuItem::paste(app, Some(&label("menuPaste")))?,
+                    &PredefinedMenuItem::select_all(app, Some(&label("menuSelectAll")))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                label("menuView"),
+                true,
+                &[&PredefinedMenuItem::fullscreen(
+                    app,
+                    Some(&label("menuFullScreen")),
+                )?],
+            )?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                label("menuWindow"),
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(app, Some(&label("menuMinimize")))?,
+                    &PredefinedMenuItem::maximize(app, Some(&label("menuZoom")))?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::close_window(app, Some(&label("menuCloseWindow")))?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, label("menuHelp"), true, &[])?,
         ],
-    )?;
-    menu.remove_at(0)?;
-    menu.insert(&application, 0)?;
-    Ok(menu)
+    )
 }
 
-pub(crate) fn update_tray_language(app: &tauri::AppHandle, locale: &str) {
+/// Shows the tray and the menu bar in the language of a new preference, or again of the known one if there is none.
+pub(crate) fn update_tray_language(app: &tauri::AppHandle, preference: Option<&str>) {
+    let core = app.state::<Arc<AppCore>>();
+    let Ok(mut state) = core.menu_language.lock() else {
+        return;
+    };
+    if let Some(preference) = preference {
+        state.0 = preference.into();
+    }
+    let locale = native_locale::language(&state.0);
+    if state.1 == locale {
+        return;
+    }
+    state.1 = locale;
+    // Menus are changed on the main thread, which must not have to wait for this lock.
+    drop(state);
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("support"), tray_menu(app, locale)) {
         let _ = tray.set_menu(Some(menu));
     }
     #[cfg(target_os = "macos")]
-    if let Some(tauri::menu::MenuItemKind::Submenu(application)) =
-        app.menu().and_then(|menu| menu.get("support-app"))
-        && let Some(tauri::menu::MenuItemKind::MenuItem(quit)) = application.get("app-quit")
-    {
-        let _ = quit.set_text(native_locale::text(locale, "quit"));
+    if let Ok(menu) = main_menu(app, locale) {
+        let _ = app.set_menu(menu);
     }
+}
+
+pub(crate) fn publish_system_language(app: &tauri::AppHandle) {
+    let _ = app.emit_to(
+        "main",
+        "support:system-language",
+        native_locale::language(domain::AUTOMATIC_LOCALE),
+    );
 }
 
 pub fn run() {
@@ -142,8 +203,13 @@ pub fn run() {
             };
             let core = AppCore::new(root);
             app.manage(core.clone());
+            // The saved preference is encrypted, so the system language applies until the workspace opens.
+            let locale = native_locale::language(domain::AUTOMATIC_LOCALE);
+            if let Ok(mut state) = core.menu_language.lock() {
+                state.1 = locale;
+            }
             #[cfg(target_os = "macos")]
-            app.set_menu(main_menu(app.handle())?)?;
+            app.set_menu(main_menu(app.handle(), locale)?)?;
             telephony::start_worker(core.clone());
             handoff::start_worker(core.clone(), app.handle().clone())?;
             core.shortcut_available.store(
@@ -154,7 +220,7 @@ pub fn run() {
             );
             let mut tray = TrayIconBuilder::with_id("support")
                 .tooltip("Support")
-                .menu(&tray_menu(app.handle(), "en")?)
+                .menu(&tray_menu(app.handle(), locale)?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main(app),
@@ -193,11 +259,20 @@ pub fn run() {
                 let _ = app.emit_to("main", "support:close-requested", true);
             }
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.emit("support:close-requested", false);
             }
+            // The system languages can only have changed while another program was in front.
+            tauri::WindowEvent::Focused(true) => {
+                let app = window.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    update_tray_language(&app, None);
+                    publish_system_language(&app);
+                });
+            }
+            _ => (),
         })
         .invoke_handler(tauri::generate_handler![
             telephony_commands::telephony_profiles,
@@ -212,6 +287,7 @@ pub fn run() {
             telephony_commands::phone_import_preview,
             telephony_commands::phone_import_commit,
             commands::bootstrap,
+            commands::system_language,
             commands::save_settings,
             commands::create_note,
             commands::save_note,

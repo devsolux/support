@@ -1,4 +1,4 @@
-import { PROVIDERS, SPEECH_LANGUAGES, UI_LOCALES } from './types.ts';
+import { LOCALE_PREFERENCES, PROVIDERS, SPEECH_LANGUAGES, UI_LOCALES } from './types.ts';
 import { INTENTS } from './workbench.ts';
 
 type Check = (value: unknown) => boolean;
@@ -47,7 +47,7 @@ export const isNote = shape({
 });
 export const isSettings = shape({
   schema_version: oneOf([1]),
-  ui_locale: oneOf(UI_LOCALES),
+  ui_locale: oneOf(LOCALE_PREFERENCES),
   theme: oneOf(['light', 'dark', 'system']),
   speech_language: oneOf(SPEECH_LANGUAGES),
   model_id: nullable(text),
@@ -254,6 +254,7 @@ export const commandChecks: Record<string, Check> = {
   }),
   phone_import_commit: integer,
   bootstrap: isBootstrap,
+  system_language: oneOf(UI_LOCALES),
   create_note: isNote,
   save_note: isNote,
   process_note: isNote,
@@ -293,6 +294,7 @@ export const eventChecks: Record<string, Check> = {
   'support:note': isNote,
   'support:recording': isRecording,
   'support:settings': isSettings,
+  'support:system-language': oneOf(UI_LOCALES),
   'support:note-deleted': text,
   'support:ai-state': nullable(text),
   'support:close-requested': bool,

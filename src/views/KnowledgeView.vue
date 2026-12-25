@@ -4,12 +4,14 @@ import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
 import { SPEECH_LANGUAGES, LANGUAGE_NAMES } from '../domain/types';
 import type { KnowledgeDocument, KnowledgeHit } from '../domain/workbench';
+import { useFormat } from '../composables/useFormat';
 import { vMaxBytes } from '../composables/maxBytes';
 import AppIcon from '../components/AppIcon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 const props = defineProps<{ documents: KnowledgeDocument[] }>();
 const emit = defineEmits<{ error: [value: unknown]; reload: []; dirty: [value: boolean] }>();
-const { t, locale } = useI18n();
+const { t } = useI18n();
+const { date: format } = useFormat();
 const query = ref('');
 const scope = ref<'private' | 'caller_safe'>('private');
 const importLanguage = ref('en');
@@ -92,7 +94,7 @@ async function apply() {
   }
 }
 function date(value: number) {
-  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(value);
+  return format(value, { dateStyle: 'medium' });
 }
 </script>
 <template>
@@ -138,6 +140,7 @@ function date(value: number) {
             v-model="query"
             v-max-bytes="500"
             type="search"
+            dir="auto"
             maxlength="500"
             :placeholder="t('searchKnowledge')"
             :aria-label="t('searchKnowledge')" /></label
@@ -176,7 +179,9 @@ function date(value: number) {
           <span class="file-icon"><AppIcon name="book" :size="20" /></span>
           <div>
             <strong dir="auto">{{ document.title }}</strong>
-            <p>{{ date(document.created_at) }} · v{{ document.version }}</p>
+            <p>
+              {{ date(document.created_at) }} · <bdi dir="ltr">v{{ document.version }}</bdi>
+            </p>
           </div>
           <AppIcon name="chevronRight" :size="15" />
         </button>

@@ -44,8 +44,20 @@ pub async fn bootstrap(
     let app = window.app_handle().clone();
     let core = core.inner().clone();
     let snapshot = blocking(move || core.bootstrap()).await?;
-    crate::update_tray_language(&app, &snapshot.settings.ui_locale);
+    crate::update_tray_language(&app, Some(&snapshot.settings.ui_locale));
     Ok(snapshot)
+}
+
+/// What Automatic means on this computer now. It works before the workspace opens and without a saved preference.
+#[tauri::command]
+pub async fn system_language(window: WebviewWindow) -> AppResult<&'static str> {
+    check_window(&window)?;
+    blocking(|| {
+        Ok(crate::native_locale::language(
+            crate::domain::AUTOMATIC_LOCALE,
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -71,7 +83,9 @@ pub async fn save_settings(
         core.with_store(|store| store.save_settings(&settings))?;
         Ok(settings)
     }).await?;
-    crate::update_tray_language(&app, &settings.ui_locale);
+    crate::update_tray_language(&app, Some(&settings.ui_locale));
+    // Choosing Automatic has to use the languages of this moment, not those of the last check.
+    crate::publish_system_language(&app);
     let _ = app.emit_to("main", "support:settings", &settings);
     Ok(settings)
 }
@@ -168,12 +182,9 @@ pub async fn export_note(
         let Some(file) = app
             .dialog()
             .file()
-            .set_title(crate::native_locale::text(
-                &core.settings()?.ui_locale,
-                "exportTitle",
-            ))
+            .set_title(crate::native_locale::text(core.language()?, "exportTitle"))
             .add_filter(
-                crate::native_locale::text(&core.settings()?.ui_locale, "textFiles"),
+                crate::native_locale::text(core.language()?, "textFiles"),
                 &["txt"],
             )
             .set_file_name("support-note.txt")
@@ -242,12 +253,9 @@ pub async fn import_model(
         let Some(file) = app
             .dialog()
             .file()
-            .set_title(crate::native_locale::text(
-                &core.settings()?.ui_locale,
-                "importModel",
-            ))
+            .set_title(crate::native_locale::text(core.language()?, "importModel"))
             .add_filter(
-                crate::native_locale::text(&core.settings()?.ui_locale, "speechModelFiles"),
+                crate::native_locale::text(core.language()?, "speechModelFiles"),
                 &["bin"],
             )
             .blocking_pick_file()

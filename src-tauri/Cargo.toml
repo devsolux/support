@@ -29,6 +29,9 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7"
 uuid = { version = "1", features = ["v4"] }
+# The preferred languages of the operating system in the user's order. A WebView may reveal only the first one.
+sys-locale = "0.3"
+icu_locale_core = { version = "2", features = ["alloc"] }
 # Without default features 0.8 has no runtime backend; platform-tokio provides the
 # UDP/TCP/TLS transports used here. WebSocket support is not compiled in.
 rsipstack = { version = "~0.8.13", default-features = false, features = ["platform-tokio", "rustls", "srv_lookup"] }

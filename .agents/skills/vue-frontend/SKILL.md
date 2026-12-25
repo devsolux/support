@@ -1,6 +1,6 @@
 ---
 name: vue-frontend
-description: Work on Support's Vue 3 frontend in src, including views, components, composables, the validated IPC layer, vue-i18n across seven locales, the layered style.css, and Vitest and Playwright tests. Use this skill whenever a task touches a .vue file, src/domain, src/locales, src/style.css, tests/ui, or tests/browser, or asks for a screen, dialog, form, label, or layout change, even a small one.
+description: Work on Support's Vue 3 frontend in src, including views, components, composables, the validated IPC layer, vue-i18n across eight locales, the layered style.css, and Vitest and Playwright tests. Use this skill whenever a task touches a .vue file, src/domain, src/locales, src/style.css, tests/ui, or tests/browser, or asks for a screen, dialog, form, label, or layout change, even a small one.
 ---
 
 # Vue frontend
@@ -47,7 +47,11 @@ Then wire it into `activeDraft` and the dirty tracking in `App.vue`. A new edita
 ## Text and translation
 
 - Write `t('literalKey')` with a string literal. `pnpm check` finds keys with a regex, so a computed key escapes the check and needs its own coverage.
-- Add each key to all seven files in `src/locales`: `en`, `de`, `tr`, `es`, `fr`, `uk`, `ru`. Keys and `{placeholders}` must match English, and values must be real translations.
+- Add each key to all eight files in `src/locales`: `en`, `de`, `tr`, `es`, `fr`, `ar`, `uk`, `ru`. Keys and `{placeholders}` must match English, and values must be real translations in the form of address that `AGENTS.md` names.
+- A plural message separates its forms with `|`, in the order of `PLURAL_FORMS` in `src/domain/language.ts`: `t('wordCount', { count: number(count) }, count)`.
+- Never join translated pieces. Use one message with placeholders, `labelled` for "label: value", or `<i18n-t>` when a part needs its own element.
+- Format dates, numbers, units, and lists with `useFormat`. Keep message keys, not translated text, in state that stays on the screen, so that it follows a change of the language.
+- Check a new screen in Arabic: logical CSS properties, `dir="auto"` for text by the user, `dir="ltr"` or `<bdi>` for technical values, and the list in `AppIcon.vue` for an icon that points along the reading direction.
 - Locale files are also compiled into Rust for tray and menu labels, so a renamed key can affect native text.
 - Status and category keys such as `delivery_unknown` and `complaint` are stable identifiers from native data. Change their wording, not their keys.
 - Keep the honest product wording from `AGENTS.md`, such as "Connection checked". Interface language and speech language are separate settings.

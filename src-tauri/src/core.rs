@@ -29,6 +29,9 @@ pub struct AppCore {
     pub dispatching: AtomicBool,
     pub shortcut_available: AtomicBool,
     pub quitting: AtomicBool,
+    /// The language preference and the language that the tray and the menu bar show for it. It stays in memory, because
+    /// reading the saved settings on every window focus could ask for a locked credential store again and again.
+    pub menu_language: Mutex<(String, &'static str)>,
 }
 
 #[derive(Serialize)]
@@ -57,6 +60,7 @@ impl AppCore {
             dispatching: AtomicBool::new(false),
             shortcut_available: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
+            menu_language: Mutex::new((crate::domain::AUTOMATIC_LOCALE.into(), "")),
         })
     }
 
@@ -120,6 +124,11 @@ impl AppCore {
 
     pub fn settings(&self) -> AppResult<Settings> {
         self.with_store(Store::settings)
+    }
+
+    /// The language that the interface shows now, also when the preference is Automatic.
+    pub fn language(&self) -> AppResult<&'static str> {
+        Ok(crate::native_locale::language(&self.settings()?.ui_locale))
     }
 
     pub fn note_is_busy(&self, id: &str) -> bool {

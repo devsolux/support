@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Note } from '../domain/types';
 import { filterNotes, noteTitle, wordCount, type NoteFilter } from '../domain/workbench';
+import { useFormat } from '../composables/useFormat';
 import AppIcon from '../components/AppIcon.vue';
 const props = defineProps<{ notes: Note[]; busy: boolean }>();
 const emit = defineEmits<{
@@ -13,12 +14,13 @@ const emit = defineEmits<{
   delete: [id: string];
 }>();
 const { t, locale } = useI18n();
+const { date, number } = useFormat();
 const search = ref('');
 const filter = ref<NoteFilter>('all');
 const visible = computed(() => filterNotes(props.notes, search.value, filter.value, locale.value));
 const filters: NoteFilter[] = ['all', 'pinned', 'archived'];
-function date(value: number) {
-  return new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric' }).format(value);
+function words(count: number) {
+  return t('wordCount', { count: number(count) }, count);
 }
 </script>
 <template>
@@ -46,13 +48,14 @@ function date(value: number) {
           :aria-pressed="filter === item"
           @click="filter = item"
         >
-          {{ t(`filter_${item}`) }}<span>{{ filterNotes(notes, '', item).length }}</span>
+          {{ t(`filter_${item}`) }}<span>{{ number(filterNotes(notes, '', item).length) }}</span>
         </button>
       </div>
       <label class="search-box"
         ><AppIcon name="search" :size="17" /><input
           v-model="search"
           type="search"
+          dir="auto"
           :placeholder="t('search')"
           :aria-label="t('search')"
       /></label>
@@ -99,10 +102,11 @@ function date(value: number) {
           <p dir="auto">{{ note.text || t('emptyNote') }}</p>
         </button>
         <footer>
-          <span>{{ date(note.updated_at) }}</span><span v-if="note.warning" class="badge warning">{{
-            t('needsReview')
-          }}</span
-          ><span v-else>{{ wordCount(note.text, locale) }} {{ t('words') }}</span>
+          <span>{{ date(note.updated_at, { month: 'short', day: 'numeric', year: 'numeric' }) }}</span><span
+            v-if="note.warning"
+            class="badge warning"
+            >{{ t('needsReview') }}</span
+          ><span v-else>{{ words(wordCount(note.text, locale)) }}</span>
         </footer>
       </article>
     </div>

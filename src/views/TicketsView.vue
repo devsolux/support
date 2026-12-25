@@ -14,6 +14,7 @@ import {
   type TicketStatus,
   type Workbench,
 } from '../domain/workbench';
+import { useFormat } from '../composables/useFormat';
 import { vMaxBytes } from '../composables/maxBytes';
 import AppIcon from '../components/AppIcon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
@@ -25,7 +26,8 @@ const emit = defineEmits<{
   settings: [];
   consumed: [];
 }>();
-const { t, locale } = useI18n();
+const { t, te, locale } = useI18n();
+const { date: format, number } = useFormat();
 const filter = ref<'all' | TicketStatus>('all');
 const search = ref('');
 const selectedId = ref<string | null>(null);
@@ -91,12 +93,16 @@ watch(
   },
 );
 function date(value: number) {
-  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(value);
+  return format(value, { dateStyle: 'medium', timeStyle: 'short' });
+}
+// Support writes the reason of its own steps in English into the stored history. Only a review has a reason by a person.
+function historyText(action: string) {
+  return te(`history_${action}`, 'en') ? t(`history_${action}`) : '';
 }
 function openCreate(id = '') {
   selectedSourceId.value = id;
   loadSource(id);
-  language.value = (UI_LOCALES as readonly string[]).includes(locale.value) ? (locale.value as UiLocale) : 'en';
+  language.value = locale.value as UiLocale;
   modal.value = 'create';
 }
 function open(kind: 'review' | 'queue' | 'delete') {
@@ -199,6 +205,7 @@ async function remove() {
         ><AppIcon name="search" :size="17" /><input
           v-model="search"
           type="search"
+          dir="auto"
           :placeholder="t('searchIntakes')"
           :aria-label="t('searchIntakes')"
       /></label>
@@ -223,13 +230,18 @@ async function remove() {
             ><span class="badge" :class="ticket.status">{{ t(ticket.status) }}</span>
           </div>
           <h3 dir="auto">{{ ticket.title || t('untitled') }}</h3>
-          <p>{{ ticket.requests.length }} {{ t('requests') }} · {{ date(ticket.created_at) }}</p>
+          <p>
+            {{ t('requestCount', { count: number(ticket.requests.length) }, ticket.requests.length) }} ·
+            {{ date(ticket.created_at) }}
+          </p>
         </button>
       </div>
       <article v-if="selected" class="panel detail-panel">
         <header class="detail-heading">
           <div>
-            <span class="eyebrow">#{{ selected.id.slice(0, 8) }}</span>
+            <span class="eyebrow"
+              ><bdi dir="ltr">#{{ selected.id.slice(0, 8) }}</bdi></span
+            >
             <h2 dir="auto">{{ selected.title || t('untitled') }}</h2>
             <span class="badge" :class="selected.status">{{ t(selected.status) }}</span>
           </div>
@@ -268,7 +280,7 @@ async function remove() {
         </button>
         <section class="request-detail" v-for="(request, index) in selected.requests" :key="index">
           <header>
-            <span class="step-number">{{ index + 1 }}</span>
+            <span class="step-number">{{ number(index + 1) }}</span>
             <h3>{{ t(request.category) }}</h3>
           </header>
           <p dir="auto">{{ request.summary }}</p>
@@ -283,7 +295,9 @@ async function remove() {
           <h3>{{ t('deliveryReceipts') }}</h3>
           <div v-for="job in jobs" :key="job.id" class="receipt-row">
             <div>
-              <strong>{{ job.department }}</strong><span>{{ job.recipient }}</span>
+              <strong dir="auto">{{ job.department }}</strong><span
+                ><bdi dir="ltr">{{ job.recipient }}</bdi></span
+              >
             </div>
             <span class="badge" :class="job.state">{{ t(job.state) }}</span>
           </div>
@@ -292,8 +306,13 @@ async function remove() {
           <summary>{{ t('reviewHistory') }}</summary>
           <ol class="timeline">
             <li v-for="(event, index) in selected.history" :key="index">
-              <strong>{{ date(event.at) }}</strong><span class="technical-code">{{ event.action }}</span>
-              <p dir="auto">{{ event.reason }}</p>
+              <strong>{{ date(event.at) }}</strong> ·
+              <span v-if="historyText(event.action)">{{ historyText(event.action) }}</span><span
+                v-else
+                class="technical-code"
+                >{{ event.action }}</span
+              >
+              <p v-if="event.action === 'reviewed' || !historyText(event.action)" dir="auto">{{ event.reason }}</p>
             </li>
           </ol>
         </details>
@@ -316,7 +335,7 @@ async function remove() {
         >{{ t('sourceNote')
         }}<select v-model="selectedSourceId">
           <option value="">{{ t('chooseNote') }}</option>
-          <option v-for="note in notes.filter((item) => !!item.text.trim())" :key="note.id" :value="note.id">
+          <option v-for="note in notes.filter((item) => !!item.text.trim())" :key="note.id" :value="note.id" dir="auto">
             {{ noteTitle(note, t('untitled')) }}
           </option>
         </select></label
@@ -327,8 +346,7 @@ async function remove() {
       </details>
       <div v-for="(request, index) in requests" :key="index" class="request-form">
         <header>
-          <strong>{{ t('request') }} {{ index + 1 }}</strong
-          ><button
+          <strong>{{ t('requestNumber', { number: number(index + 1) }) }}</strong><button
             class="icon-button"
             :aria-label="t('delete')"
             :disabled="requests.length === 1"
@@ -397,15 +415,28 @@ async function remove() {
       @confirm="queue"
       ><p>{{ t('handoffConsent') }}</p>
       <div v-for="audience in audiences" :key="audience.department" class="request-form">
-        <h3>{{ audience.department }}</h3>
-        <p>
-          <strong>{{ t('toRecipients') }}:</strong> {{ audience.to.join(', ') }}
-        </p>
-        <p v-if="audience.cc.length">
-          <strong>{{ t('ccRecipients') }}:</strong> {{ audience.cc.join(', ') }}
-        </p>
-        <p v-for="(request, index) in audience.requests" :key="index" dir="auto">
-          {{ t(request.category) }}: {{ request.summary }}<br /><q>{{ request.statement }}</q>
+        <h3 dir="auto">{{ audience.department }}</h3>
+        <i18n-t keypath="labelled" tag="p" scope="global"
+          ><template #label
+            ><strong>{{ t('toRecipients') }}</strong></template
+          ><template #value
+            ><bdi dir="ltr">{{ audience.to.join(', ') }}</bdi></template
+          ></i18n-t
+        >
+        <i18n-t v-if="audience.cc.length" keypath="labelled" tag="p" scope="global"
+          ><template #label
+            ><strong>{{ t('ccRecipients') }}</strong></template
+          ><template #value
+            ><bdi dir="ltr">{{ audience.cc.join(', ') }}</bdi></template
+          ></i18n-t
+        >
+        <p v-for="(request, index) in audience.requests" :key="index">
+          <i18n-t keypath="labelled" tag="span" scope="global"
+            ><template #label>{{ t(request.category) }}</template
+            ><template #value
+              ><bdi>{{ request.summary }}</bdi></template
+            ></i18n-t
+          ><br /><q dir="auto">{{ request.statement }}</q>
         </p>
       </div>
       <label class="check-row"

@@ -39,10 +39,12 @@ const capabilities = JSON.parse(await read('src-tauri/capabilities/main.json'));
 assert.deepEqual(capabilities.windows, ['main']);
 assert.ok(!capabilities.permissions.some((permission) => /^(http|shell|fs|opener):/.test(permission)));
 
-const locales = ['en', 'de', 'tr', 'es', 'fr', 'uk', 'ru'];
+const locales = ['en', 'de', 'tr', 'es', 'fr', 'ar', 'uk', 'ru'];
 const reference = JSON.parse(await read('src/locales/en.json'));
 const keys = Object.keys(reference).sort();
-const placeholders = (value) => [...value.matchAll(/\{([a-zA-Z_][\w]*)\}/g)].map((match) => match[1]).sort();
+const placeholders = (value) =>
+  [...new Set([...value.matchAll(/\{([a-zA-Z_][\w]*)\}/g)].map((match) => match[1]))].sort();
+const { PLURAL_FORMS } = await import('../src/domain/language.ts');
 for (const locale of locales) {
   const messages = JSON.parse(await read(`src/locales/${locale}.json`));
   assert.deepEqual(Object.keys(messages).sort(), keys, `Message keys differ: ${locale}`);
@@ -54,9 +56,11 @@ for (const locale of locales) {
       placeholders(reference[key]),
       `Placeholders differ: ${locale}.${key}`,
     );
+    // A plural message needs one form for every category of its language, and only plural messages contain a |.
+    const forms = messages[key].split('|').length;
+    assert.equal(forms, reference[key].includes('|') ? PLURAL_FORMS[locale].length : 1, `Forms: ${locale}.${key}`);
   }
 }
-
 const ignored = new Set(['node_modules', 'target', 'dist', '.git', 'gen', 'test-results', 'playwright-report']);
 async function files(directory) {
   const output = [];
@@ -95,8 +99,21 @@ for (const name of declarations)
   assert.match(handlers, new RegExp(`::${name}\\b`), `Native command is not registered: ${name}`);
 for (const name of ['export_backup', 'restore_backup'])
   assert.ok(declarations.includes(name), `Missing backup command: ${name}`);
-for (const match of frontend.matchAll(/\bt\(\s*['"]([a-zA-Z_][a-zA-Z_0-9]*)['"]/g))
-  assert.ok(Object.hasOwn(reference, match[1]), `Untranslated UI label: ${match[1]}`);
+// Every literal in the first argument of t(…), also in a condition, and every keypath of an <i18n-t>.
+const used = new Set([...frontend.matchAll(/\bkeypath="([^"]+)"/g)].map((match) => match[1]));
+for (const { index } of frontend.matchAll(/\bt\(/g)) {
+  let end = index + 2;
+  for (let depth = 0; end < frontend.length; end++) {
+    if ('([{'.includes(frontend[end])) depth++;
+    else if (')]}'.includes(frontend[end]) && !depth--) break;
+    else if (frontend[end] === ',' && !depth) break;
+  }
+  const argument = frontend.slice(index + 2, end).replace(/[=!]==?\s*(['"]).*?\1/g, '');
+  for (const match of argument.matchAll(/(['"])([a-zA-Z_]\w*)\1/g)) used.add(match[2]);
+}
+for (const match of native.matchAll(/\b(?:label|text)\(\s*(?:[\w.()?]+,\s*)?"([a-z]\w*)",?\s*\)/g)) used.add(match[1]);
+assert.ok(used.size > 300, 'The search for message keys no longer finds them.');
+for (const key of used) assert.ok(Object.hasOwn(reference, key), `Untranslated UI label: ${key}`);
 for (const key of [
   'in_progress',
   'open',
@@ -121,6 +138,29 @@ for (const key of [
   'textFiles',
   'speechModelFiles',
   'encryptedBackupFiles',
+  // Built from a state: filters, themes, recording phases, SIP phases, and the steps of an intake.
+  'filter_all',
+  'filter_pinned',
+  'filter_archived',
+  'system',
+  'light',
+  'dark',
+  'idle',
+  'starting',
+  'recording',
+  'finalizing',
+  'sip_checking',
+  'sip_checked',
+  'sip_failed',
+  'sip_cancelled',
+  'sip_expired',
+  'sip_internal',
+  'history_created',
+  'history_reviewed',
+  'history_handoff_approved',
+  'history_restored',
+  'history_delivery_retry',
+  'history_delivery_cancel',
 ])
   assert.ok(Object.hasOwn(reference, key), `Missing stable label: ${key}`);
 assert.ok(!/HttpServer|axum::Router|actix_web::/.test(native), 'No application API server is allowed.');

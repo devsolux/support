@@ -11,8 +11,9 @@ import {
   makeDraft,
   mergeNote,
 } from '../domain/editor';
+import { interfaceLanguage } from '../domain/language';
 import { WorkspaceEvents } from '../domain/synchronization';
-import type { AiRequest, AppError, Bootstrap, Note, RecordingSnapshot, Settings } from '../domain/types';
+import type { AiRequest, AppError, Bootstrap, Note, RecordingSnapshot, Settings, UiLocale } from '../domain/types';
 
 export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>) {
   const data = ref<Bootstrap | null>(null);
@@ -22,6 +23,8 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
   const saving = ref(false);
   const pending = ref(false);
   const closeBlocked = ref(false);
+  const systemLanguage = ref<UiLocale>('en');
+  const language = computed(() => interfaceLanguage(data.value?.settings.ui_locale, systemLanguage.value));
   const ready = computed(() => data.value !== null);
   const selected = computed(() => data.value?.notes.find((note) => note.id === draft.value.id) ?? null);
   const dirty = computed(() => isDirty(draft.value));
@@ -128,6 +131,13 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
     if (data.value) data.value.notes = data.value.notes.filter((note) => note.id !== id);
     if (draft.value.id === id) draft.value = makeDraft(data.value?.notes[0]);
   }
+  async function detectLanguage() {
+    try {
+      systemLanguage.value = await invoke<UiLocale>('system_language');
+    } catch {
+      // Without an answer the last known language stays; at the start that is English.
+    }
+  }
   async function refresh() {
     await flush();
     const generation = ++refreshGeneration;
@@ -147,6 +157,7 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
   async function initialize() {
     loading.value = true;
     error.value = null;
+    window.addEventListener('languagechange', detectLanguage);
     try {
       if (!unlisteners.length) {
         const registrations: Array<() => Promise<UnlistenFn>> = [
@@ -180,6 +191,14 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
               fail,
             ),
           () =>
+            listen<UiLocale>(
+              'support:system-language',
+              (event) => {
+                systemLanguage.value = event.payload;
+              },
+              fail,
+            ),
+          () =>
             listen<boolean>(
               'support:close-requested',
               (event) => {
@@ -200,6 +219,8 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
           throw value;
         }
       }
+      // Asked first, so that a workspace that cannot open explains itself in the right language.
+      if (!disposed) await detectLanguage();
       if (!disposed) await refresh();
     } catch (value) {
       fail(value);
@@ -261,10 +282,12 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
   onScopeDispose(() => {
     disposed = true;
     clearTimeout(timer);
+    window.removeEventListener('languagechange', detectLanguage);
     unlisteners.splice(0).forEach((unlisten) => unlisten());
   });
   return {
     data,
+    language,
     draft,
     error,
     loading,

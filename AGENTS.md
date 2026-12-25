@@ -64,7 +64,7 @@ src/
   composables/         useWorkspace (notes, settings, recording), useWorkbench (intakes, delivery, knowledge)
   domain/              Pure TypeScript: types, payload validation, editor, workbench, telephony, synchronization
   views/, components/  Screens and panels
-  locales/             Seven dictionaries, also compiled into Rust by native_locale.rs
+  locales/             Eight dictionaries, also compiled into Rust by native_locale.rs
   style.css            Layered tokens and styles for the whole app
 src-tauri/src/
   lib.rs               Runtime wiring, plugins, macOS menu, tray, quit routing, command registry
@@ -120,7 +120,9 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 
 **Interface**
 
-- Every label goes through `t('literalKey')`. All seven locales need the same keys and placeholders, with real translations.
+- Every label goes through `t('literalKey')`. All eight locales need the same keys and placeholders, with real translations, and a plural message (`one | other`) needs one form for every category in `PLURAL_FORMS`. The form of address is fixed: German du, Turkish sen, Spanish of Spain with tú, French vous, and Modern Standard Arabic.
+- The saved language is a preference: `auto` or a locale. `native_locale::language` is the only rule that turns it into a language, and an automatically found language is never saved as a choice.
+- Arabic is laid out from right to left. Use logical CSS properties, `useFormat` for dates and numbers, `dir="ltr"` or `<bdi>` for addresses and identifiers, and `dir="auto"` for text by the user.
 - Fonts and icons are local. Nothing loads from a CDN.
 
 **CI and releases**

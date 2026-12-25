@@ -3,38 +3,35 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Bootstrap, Note } from '../domain/types';
 import { activityByDay, noteTitle, wordCount, type Page, type Workbench } from '../domain/workbench';
+import { useFormat } from '../composables/useFormat';
+import { formattingLocale } from '../domain/language';
 import AppIcon from '../components/AppIcon.vue';
 const props = defineProps<{ workspace: Bootstrap; workbench: Workbench; now: number; busy: boolean }>();
 const emit = defineEmits<{ navigate: [page: Page]; select: [id: string]; record: []; create: []; import: [] }>();
 const { t, locale } = useI18n();
+const { date, list, number } = useFormat();
 const notes = computed(() => props.workspace.notes.filter((note) => !note.archived));
-const words = computed(() =>
+const totalWords = computed(() =>
   props.workspace.notes.reduce((count, note) => count + wordCount(note.text, locale.value), 0),
 );
 const pending = computed(
   () => props.workbench.deliveries.filter((item) => item.state !== 'submitted' && item.state !== 'cancelled').length,
 );
-const activity = computed(() => activityByDay(props.workspace.notes, props.now, locale.value));
+const activity = computed(() => activityByDay(props.workspace.notes, props.now, formattingLocale(locale.value)));
 const activityMax = computed(() => Math.max(1, ...activity.value.map((day) => day.count)));
 const model = computed(() => props.workspace.models.find((item) => item.id === props.workspace.settings.model_id));
-const date = computed(() =>
-  new Intl.DateTimeFormat(locale.value, { weekday: 'long', month: 'long', day: 'numeric' }).format(props.now),
-);
 function title(note: Note) {
   return noteTitle(note, t('untitled'));
 }
-function shortDate(value: number) {
-  return new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(value);
-}
-function count(value: number) {
-  return new Intl.NumberFormat(locale.value).format(value);
+function words(count: number) {
+  return t('wordCount', { count: number(count) }, count);
 }
 </script>
 <template>
   <section class="page overview-page" aria-labelledby="overview-heading">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">{{ date }}</p>
+        <p class="eyebrow">{{ date(now, { weekday: 'long', month: 'long', day: 'numeric' }) }}</p>
         <h1 id="overview-heading">{{ t('overviewGreeting') }}</h1>
         <p class="page-description">{{ t('overviewDescription') }}</p>
       </div>
@@ -66,7 +63,7 @@ function count(value: number) {
               :style="{ height: `${height}px` }"
             />
           </div>
-          <span class="orbit-label"><AppIcon name="lock" :size="13" />Support · LOCAL</span>
+          <span class="orbit-label"><AppIcon name="lock" :size="13" />Support · {{ t('localBadge') }}</span>
         </div>
       </div>
     </div>
@@ -75,19 +72,19 @@ function count(value: number) {
         <div class="stat-label">
           <span>{{ t('totalNotes') }}</span><AppIcon name="note" :size="18" />
         </div>
-        <strong>{{ count(notes.length) }}</strong><span class="stat-caption">{{ t('inYourLibrary') }}</span>
+        <strong>{{ number(notes.length) }}</strong><span class="stat-caption">{{ t('inYourLibrary') }}</span>
       </article>
       <article class="stat-card">
         <div class="stat-label">
           <span>{{ t('wordsCaptured') }}</span><AppIcon name="wave" :size="18" />
         </div>
-        <strong>{{ count(words) }}</strong><span class="stat-caption">{{ t('originalTextOnly') }}</span>
+        <strong>{{ number(totalWords) }}</strong><span class="stat-caption">{{ t('originalTextOnly') }}</span>
       </article>
       <article class="stat-card">
         <div class="stat-label">
           <span>{{ t('openReviews') }}</span><AppIcon name="ticket" :size="18" />
         </div>
-        <strong>{{ count(workbench.tickets.filter((ticket) => ticket.status === 'open').length) }}</strong><button
+        <strong>{{ number(workbench.tickets.filter((ticket) => ticket.status === 'open').length) }}</strong><button
           class="stat-link"
           @click="emit('navigate', 'tickets')"
         >
@@ -98,7 +95,7 @@ function count(value: number) {
         <div class="stat-label">
           <span>{{ t('pendingHandoffs') }}</span><AppIcon name="mail" :size="18" />
         </div>
-        <strong>{{ count(pending) }}</strong><button class="stat-link" @click="emit('navigate', 'delivery')">
+        <strong>{{ number(pending) }}</strong><button class="stat-link" @click="emit('navigate', 'delivery')">
           {{ t('viewOutbox') }}<AppIcon name="arrowUpRight" :size="13" />
         </button>
       </article>
@@ -122,8 +119,8 @@ function count(value: number) {
           ><span class="recent-note-body"
             ><strong dir="auto">{{ title(note) }}</strong
             ><span
-              >{{ shortDate(note.updated_at) }}<span aria-hidden="true"> · </span
-              >{{ count(wordCount(note.text, locale)) }} {{ t('words') }}</span
+              >{{ date(note.updated_at, { month: 'short', day: 'numeric' }) }}<span aria-hidden="true"> · </span
+              >{{ words(wordCount(note.text, locale)) }}</span
             ></span
           ><span v-if="note.warning" class="badge warning">{{ t('needsReview') }}</span
           ><AppIcon name="chevronRight" :size="17" />
@@ -145,11 +142,13 @@ function count(value: number) {
           </div>
           <button class="setup-row" @click="emit('navigate', 'settings')">
             <span :class="model ? 'setup-check' : 'setup-number'"
-              ><AppIcon v-if="model" name="check" :size="15" /><span v-else>2</span></span
+              ><AppIcon v-if="model" name="check" :size="15" /><span v-else>{{ number(2) }}</span></span
             >
             <div>
               <strong>{{ t('speechModel') }}</strong>
-              <p>{{ model?.name ?? t('modelNotConfigured') }}</p>
+              <p>
+                <bdi>{{ model?.name ?? t('modelNotConfigured') }}</bdi>
+              </p>
             </div>
             <AppIcon name="chevronRight" :size="16" />
           </button>
@@ -170,10 +169,10 @@ function count(value: number) {
           <div
             class="activity-chart"
             role="img"
-            :aria-label="activity.map((day) => `${day.label}: ${day.count}`).join(', ')"
+            :aria-label="list(activity.map((day) => t('labelled', { label: day.label, value: number(day.count) })))"
           >
             <div v-for="day in activity" :key="day.key" class="chart-column">
-              <span class="chart-value">{{ day.count }}</span>
+              <span class="chart-value">{{ number(day.count) }}</span>
               <div class="chart-track">
                 <span
                   :class="{ filled: day.count > 0 }"
