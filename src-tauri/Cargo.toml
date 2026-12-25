@@ -3,7 +3,7 @@ name = "support"
 version = "1.0.0"
 description = "Private desktop dictation and AI text workspace"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "MIT"
 
 [lib]

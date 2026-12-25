@@ -11,7 +11,7 @@ Support is a greenfield project. It tracks current releases and carries no legac
 
 | Runtime | Rule                                                                                                       | Pinned in                                             |
 | ------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Rust    | 1.100.1 or newer, `edition = "2024"`, `rust-version = "1.100"`                                             | `rust-toolchain.toml`, `src-tauri/Cargo.toml`         |
+| Rust    | 1.101.0 or newer, `edition = "2024"`, `rust-version = "1.101"`                                             | `rust-toolchain.toml`, `src-tauri/Cargo.toml`         |
 | Node    | `engines.node` is `">=24.0.0"`; the version files pin the recommended 24.x release                         | `package.json`, `.node-version`, `.nvmrc` (identical) |
 | pnpm    | `packageManager`; change it only to match the pnpm release in use, and update the lock environment with it | `package.json`, `pnpm-lock.yaml`                      |
 | Python  | None in the repository. If Python is added: `requires-python = ">=3.13"`, PEP 621 `pyproject.toml`, ranges | `pyproject.toml`                                      |
@@ -68,7 +68,7 @@ A dependency upgrade is its own commit. Make gates never write locks, so this is
 
 6. **Verify.** Run `make check`, `make lint`, and `make test`, and `pnpm audit` or `cargo audit --file src-tauri/Cargo.lock` for the lock you changed. Review the lock diffs, and name any advisory that remains. The full set runs before a release, not here.
 
-## Rust 1.100 practice
+## Rust 1.101 practice
 
 - Use `!` rather than `std::convert::Infallible` for types that cannot be constructed, such as `Result<T, !>`.
 - Prefer stable library APIs over hand-written helpers when they read better: `str::trim_prefix`, `bool::toggle`, `Vec::from_fn`, and `core::mem::DropGuard` for cleanup that must run on every exit path.

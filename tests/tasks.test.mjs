@@ -49,7 +49,7 @@ test('a wrong cargo first on PATH yields to the pinned rustup toolchain', (t) =>
     FAKE_RUSTUP_CARGO: join(f.dir, 'toolchain', 'cargo'),
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(f.calls().includes('rustup which cargo --toolchain 1.100.1 auto=0'));
+  assert.ok(f.calls().includes('rustup which cargo --toolchain 1.101.0 auto=0'));
   assert.ok(f.calls().some((call) => call.startsWith('pinned cargo check')));
   assert.ok(!f.calls().some((call) => call.startsWith('cargo check')));
 });
@@ -64,8 +64,8 @@ test('a pinned toolchain that is not installed stops with guidance and installs 
   const f = fixture(t);
   const result = f.run(['check'], { FAKE_RUST_VERSION: '1.99.1' });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /rustup toolchain install 1\.100\.1/);
-  assert.deepEqual(f.calls(), ['rustup which cargo --toolchain 1.100.1 auto=0']);
+  assert.match(result.stderr, /rustup toolchain install 1\.101\.0/);
+  assert.deepEqual(f.calls(), ['rustup which cargo --toolchain 1.101.0 auto=0']);
 });
 test('native build failures propagate to Make', (t) => {
   const f = fixture(t);
@@ -113,7 +113,7 @@ test('ci-linux builds the pinned toolchain image and runs every gate on a copy o
   assert.match(build, /^docker build --platform linux\/amd64 --tag support-ci-linux:amd64 /);
   assert.ok(build.includes(`NODE_VERSION=${process.versions.node} `));
   // Playwright is the locked version, not the caret range, so the browsers match the test runner.
-  assert.match(build, /PNPM_VERSION=\d+\.\d+\.\d+ .*RUST_VERSION=1\.100\.1 .*PLAYWRIGHT_VERSION=\d+\.\d+\.\d+ /);
+  assert.match(build, /PNPM_VERSION=\d+\.\d+\.\d+ .*RUST_VERSION=1\.101\.0 .*PLAYWRIGHT_VERSION=\d+\.\d+\.\d+ /);
   // macOS resolves the temporary directory through /private, so match the fixture's own folder name.
   assert.match(start, /--volume \S*\/support path with spaces [^:]*:\/src:ro /);
   assert.match(start, /--exclude=\.\/node_modules .*exec node scripts\/tasks\.mjs ci-gates$/);

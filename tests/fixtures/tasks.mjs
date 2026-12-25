@@ -44,7 +44,7 @@ if(name==='rustup'){
   process.exit(0);
 }
 if(args[0]==='--version'&&process.env.FAKE_MISSING===name)process.exit(127);
-if(args[0]==='--version') { console.log(name==='pnpm'?JSON.parse(readFileSync('package.json','utf8')).packageManager.split('@')[1]:name+' '+(pinned?'1.100.1':process.env.FAKE_RUST_VERSION??'1.100.1')+' (test)');process.exit(0); }
+if(args[0]==='--version') { console.log(name==='pnpm'?JSON.parse(readFileSync('package.json','utf8')).packageManager.split('@')[1]:name+' '+(pinned?'1.101.0':process.env.FAKE_RUST_VERSION??'1.101.0')+' (test)');process.exit(0); }
 appendFileSync(process.env.FAKE_LOG, (pinned?'pinned ':'')+name+' '+args.join(' ')+'\\n');
 if(process.env.FAIL_STEP===name+' '+args.join(' '))process.exit(7);
 if(name==='docker'&&args[1]==='ls')console.log((args[0]==='volume'?process.env.FAKE_DOCKER_VOLUMES:process.env.FAKE_DOCKER_IMAGES)??'');
@@ -73,7 +73,7 @@ if(name==='pnpm'&&args[0]==='install') {
           `#!/bin/sh
 if [ "$1" = --version ]; then
   if [ "$FAKE_MISSING" = ${name} ]; then exit 127; fi
-  echo "${name === 'pnpm' ? pnpm : `${name} ${pinned ? '1.100.1' : '${FAKE_RUST_VERSION:-1.100.1}'} (test)`}"
+  echo "${name === 'pnpm' ? pnpm : `${name} ${pinned ? '1.101.0' : '${FAKE_RUST_VERSION:-1.101.0}'} (test)`}"
   exit 0
 fi
 FAKE_PINNED=${pinned} exec ${quote(process.execPath)} ${quote(join(dir, 'fake.mjs'))} ${name} "$@"\n`,

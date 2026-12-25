@@ -123,7 +123,7 @@ Closing the window keeps Support in the tray with its native work running. Quitt
 | -------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Node     | 24 or newer; `.node-version` and `.nvmrc` pin 24.24.0       | [nodejs.org](https://nodejs.org/en/download)                                                |
 | pnpm     | 12.30.1, from `packageManager`                              | `npm install --global pnpm@12.30.1` (Corepack is optional)                                  |
-| Rust     | 1.100.1 with rustfmt and Clippy, from `rust-toolchain.toml` | `rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy` |
+| Rust     | 1.101.0 with rustfmt and Clippy, from `rust-toolchain.toml` | `rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy` |
 | GNU Make | Any recent version                                          | Included with the platform tools below                                                      |
 
 Node is a development tool only; Support ships no Node runtime. Put the selected Node first on `PATH`. Make commands use the pinned rustup toolchain even when another Cargo, such as Homebrew's, comes first, while direct `cargo` commands follow `PATH`. `make doctor` reports the active versions.
