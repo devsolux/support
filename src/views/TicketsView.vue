@@ -180,17 +180,14 @@ async function remove() {
 <template>
   <section class="page tickets-page" aria-labelledby="tickets-heading">
     <div class="page-heading">
-      <div>
-        <p class="eyebrow">{{ t('textIntake') }}</p>
-        <h1 id="tickets-heading">{{ t('intakes') }}</h1>
-        <p class="page-description">{{ t('intakesDescription') }}</p>
-      </div>
+      <h1 id="tickets-heading">{{ t('intakes') }}</h1>
       <button class="primary" :disabled="busy" @click="openCreate()">
-        <AppIcon name="plus" :size="17" />{{ t('createIntake') }}
+        <AppIcon name="plus" :size="16" />{{ t('createIntake') }}
       </button>
     </div>
+    <p class="page-description">{{ t('intakesDescription') }}</p>
     <div class="collection-toolbar">
-      <div class="segmented" :aria-label="t('filter')">
+      <div class="segmented" role="group" :aria-label="t('filter')">
         <button
           v-for="status in ['all', 'open', 'in_progress', 'resolved'] as const"
           :key="status"
@@ -202,7 +199,7 @@ async function remove() {
         </button>
       </div>
       <label class="search-field"
-        ><AppIcon name="search" :size="17" /><input
+        ><AppIcon name="search" :size="15" /><input
           v-model="search"
           type="search"
           dir="auto"
@@ -210,45 +207,49 @@ async function remove() {
           :aria-label="t('searchIntakes')"
       /></label>
     </div>
-    <div v-if="!tickets.length" class="panel empty-state large-empty">
-      <span class="empty-icon"><AppIcon name="ticket" :size="34" /></span>
-      <h2>{{ t('noIntakes') }}</h2>
-      <p>{{ t('noIntakesHint') }}</p>
-      <button @click="openCreate()">{{ t('createIntake') }}<AppIcon name="arrowRight" :size="16" /></button>
+    <div v-if="!tickets.length" class="empty-state large-empty">
+      <AppIcon name="ticket" :size="32" />
+      <h2>{{ t(workbench.tickets.length ? 'noMatches' : 'noIntakes') }}</h2>
+      <p>{{ t(workbench.tickets.length ? 'tryAnotherSearch' : 'noIntakesHint') }}</p>
     </div>
     <div v-else class="master-detail">
       <div class="panel master-list">
         <button
           v-for="ticket in tickets"
           :key="ticket.id"
-          class="ticket-list-item"
+          class="list-item ticket-list-item"
           :class="{ selected: selectedId === ticket.id }"
+          :aria-current="selectedId === ticket.id ? 'true' : undefined"
           @click="selectedId = ticket.id"
         >
           <div>
-            <span class="ticket-id">#{{ ticket.id.slice(0, 8) }}</span
-            ><span class="badge" :class="ticket.status">{{ t(ticket.status) }}</span>
+            <strong dir="auto">{{ ticket.title || t('untitled') }}</strong><span class="badge" :class="ticket.status">{{
+              t(ticket.status)
+            }}</span>
           </div>
-          <h3 dir="auto">{{ ticket.title || t('untitled') }}</h3>
           <p>
             {{ t('requestCount', { count: number(ticket.requests.length) }, ticket.requests.length) }} ·
             {{ date(ticket.created_at) }}
           </p>
         </button>
       </div>
-      <article v-if="selected" class="panel detail-panel">
+      <article v-if="selected" class="detail-panel">
         <header class="detail-heading">
-          <div>
-            <span class="eyebrow"
-              ><bdi dir="ltr">#{{ selected.id.slice(0, 8) }}</bdi></span
-            >
-            <h2 dir="auto">{{ selected.title || t('untitled') }}</h2>
-            <span class="badge" :class="selected.status">{{ t(selected.status) }}</span>
-          </div>
-          <button class="icon-button" :aria-label="t('delete')" @click="open('delete')">
-            <AppIcon name="trash" :size="18" />
+          <h2 dir="auto">{{ selected.title || t('untitled') }}</h2>
+          <button
+            class="icon-button subtle-danger"
+            :aria-label="t('delete')"
+            :title="t('delete')"
+            @click="open('delete')"
+          >
+            <AppIcon name="trash" :size="17" />
           </button>
         </header>
+        <div class="detail-meta">
+          <span class="badge" :class="selected.status">{{ t(selected.status) }}</span><span class="ticket-id"
+            >#{{ selected.id.slice(0, 8) }}</span
+          ><span>{{ date(selected.created_at) }}</span>
+        </div>
         <p class="help">{{ t('resolutionMeaning') }}</p>
         <div v-if="selected.review_reasons.length" class="notice-banner warning">
           <AppIcon name="alert" :size="18" />
@@ -260,7 +261,7 @@ async function remove() {
         </div>
         <div class="button-row detail-actions">
           <button :disabled="busy" @click="open('review')">
-            <AppIcon name="checkCircle" :size="17" />{{ t('reviewEvidence') }}</button
+            <AppIcon name="checkCircle" :size="16" />{{ t('reviewEvidence') }}</button
           ><button
             class="primary"
             :disabled="
@@ -272,19 +273,16 @@ async function remove() {
             "
             @click="open('queue')"
           >
-            <AppIcon name="mail" :size="17" />{{ t(selected.queued ? 'queued' : 'reviewHandoff') }}
+            <AppIcon name="mail" :size="16" />{{ t(selected.queued ? 'queued' : 'reviewHandoff') }}
           </button>
         </div>
         <button v-if="!workbench.integrations.smtp.enabled" class="text-button" @click="emit('settings')">
-          {{ t('configureHandoffs') }}<AppIcon name="arrowRight" :size="14" />
+          {{ t('configureHandoffs') }}<AppIcon name="chevronRight" :size="13" />
         </button>
         <section class="request-detail" v-for="(request, index) in selected.requests" :key="index">
-          <header>
-            <span class="step-number">{{ number(index + 1) }}</span>
-            <h3>{{ t(request.category) }}</h3>
-          </header>
+          <h3>{{ t(request.category) }}</h3>
           <p dir="auto">{{ request.summary }}</p>
-          <span class="eyebrow">{{ t('sourceQuote') }}</span>
+          <span class="caption">{{ t('sourceQuote') }}</span>
           <blockquote dir="auto">{{ request.statement }}</blockquote>
         </section>
         <details class="source-details">
@@ -317,9 +315,9 @@ async function remove() {
           </ol>
         </details>
       </article>
-      <div v-else class="panel empty-state">
+      <div v-else class="empty-state large-empty">
         <AppIcon name="ticket" :size="30" />
-        <h3>{{ t('selectIntake') }}</h3>
+        <p>{{ t('selectIntake') }}</p>
       </div>
     </div>
     <ConfirmDialog

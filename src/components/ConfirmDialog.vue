@@ -32,7 +32,7 @@ function cancel(event: Event) {
     <header class="dialog-heading">
       <h2 :id="id">{{ title }}</h2>
       <button class="icon-button" :aria-label="t('dismiss')" :disabled="busy" @click="emit('cancel')">
-        <AppIcon name="close" />
+        <AppIcon name="close" :size="17" />
       </button>
     </header>
     <div class="dialog-content"><slot /></div>

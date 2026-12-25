@@ -13,17 +13,35 @@ const input = ref<HTMLInputElement>();
 const query = ref('');
 const active = ref(0);
 const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+const pageIcons: Record<Page, string> = {
+  overview: 'grid',
+  workspace: 'wave',
+  library: 'library',
+  tickets: 'ticket',
+  knowledge: 'book',
+  delivery: 'mail',
+  health: 'activity',
+  settings: 'settings',
+};
+const pageNames: Record<Page, string> = {
+  overview: 'overview',
+  workspace: 'dictation',
+  library: 'library',
+  tickets: 'intakes',
+  knowledge: 'knowledge',
+  delivery: 'handoffs',
+  health: 'systemHealth',
+  settings: 'settings',
+};
 type Command = { id: string; title: string; icon: string; execute: () => void };
 const commands = computed<Command[]>(() => {
   const base: Command[] = [
     { id: 'create', title: t('newNote'), icon: 'plus', execute: () => emit('create') },
     { id: 'record', title: t('startDictation'), icon: 'mic', execute: () => emit('record') },
-    ...(['overview', 'library', 'tickets', 'knowledge', 'delivery', 'settings', 'health'] as Page[]).map((page) => ({
+    ...(Object.keys(pageIcons) as Page[]).map((page) => ({
       id: page,
-      title: t(
-        page === 'tickets' ? 'intakes' : page === 'delivery' ? 'handoffs' : page === 'health' ? 'systemHealth' : page,
-      ),
-      icon: 'arrowRight',
+      title: t(pageNames[page]),
+      icon: pageIcons[page],
       execute: () => emit('navigate', page),
     })),
     ...props.notes
@@ -83,7 +101,7 @@ onBeforeUnmount(() => {
     @keydown="keydown"
   >
     <div class="command-search">
-      <AppIcon name="search" :size="21" /><input
+      <AppIcon name="search" :size="18" /><input
         ref="input"
         v-model="query"
         role="combobox"
@@ -106,12 +124,12 @@ onBeforeUnmount(() => {
         role="option"
         :aria-selected="active === index"
         tabindex="-1"
+        class="row"
         :class="{ active: active === index }"
         @mousemove="active = index"
         @click="execute(command)"
       >
-        <AppIcon :name="command.icon" :size="18" /><span dir="auto">{{ command.title }}</span
-        ><AppIcon name="arrowRight" :size="14" />
+        <AppIcon :name="command.icon" :size="17" /><span dir="auto">{{ command.title }}</span>
       </button>
     </div>
     <footer>

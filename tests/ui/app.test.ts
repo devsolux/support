@@ -84,6 +84,41 @@ test('a native note created for dictation is opened when recording starts', asyn
   expect((app.find('#note-text').element as HTMLTextAreaElement).value).toBe('');
   expect(app.find('.error-banner').exists()).toBe(false);
 });
+test('the recorder shows its state and level, and Cancel discards the audio', async () => {
+  const app = await openApp();
+  const bar = app.find('.capture-bar');
+  expect(bar.text()).toContain(en.idle);
+  expect(bar.find('.record-button').classes()).toContain('primary');
+  const recording = { ...workspace().recording, revision: 1, phase: 'recording', session_id: 'synthetic-session' };
+  send('support:recording', { ...recording, level: 0.5, elapsed_ms: 65_000 });
+  await flushPromises();
+  const meter = bar.find('[role="meter"]');
+  expect(meter.attributes('aria-valuenow')).toBe('50');
+  expect(bar.find('.elapsed').text()).toBe('01:05');
+  // The newest level is at the end of the waveform, and the bars before it are still silent.
+  const bars = meter.findAll('span').map((item) => (item.element as HTMLElement).style.height);
+  expect(bars.at(-1)).toBe('55%');
+  expect(bars.at(0)).toBe('10%');
+  replies.stop_recording = () => null;
+  await bar.find(`button[aria-label="${en.cancelCapture}"]`).trigger('click');
+  await flushPromises();
+  expect(calls('stop_recording')[0]?.[1]).toEqual({ abort: true });
+});
+test('without a speech model only Dictation offers the recorder, and it leads to the setup', async () => {
+  replies.bootstrap = () => workspace();
+  replies.audio_devices = () => [];
+  replies.telephony_profiles = () => [];
+  replies.telephony_snapshot = () => ({ revision: 0, trunks: [], numbers: [], checks: [] });
+  const app = await openApp();
+  expect(app.find('.capture-bar').exists()).toBe(false);
+  await app.findAll('.sidebar nav button')[1]!.trigger('click');
+  await flushPromises();
+  expect(app.find('.capture-bar').text()).toContain(en.modelNotConfigured);
+  await app.find('.record-button').trigger('click');
+  await flushPromises();
+  expect(app.find('.settings-panes [aria-current]').text()).toBe(en.dictation);
+  expect(calls('start_recording')).toHaveLength(0);
+});
 test('discarding pending audio is not reported as a failure, and a lost microphone is', async () => {
   const app = await openApp();
   const stopped = (revision: number, code: string) => ({

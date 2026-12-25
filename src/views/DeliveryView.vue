@@ -88,32 +88,24 @@ async function apply() {
 <template>
   <section class="page delivery-page" aria-labelledby="delivery-heading">
     <div class="page-heading">
-      <div>
-        <p class="eyebrow">{{ t('reviewedTextOnly') }}</p>
-        <h1 id="delivery-heading">{{ t('handoffs') }}</h1>
-        <p class="page-description">{{ t('handoffsDescription') }}</p>
-      </div>
-      <button @click="changeTab(tab === 'outbox' ? 'connections' : 'outbox')">
-        <AppIcon :name="tab === 'outbox' ? 'sliders' : 'mail'" :size="17" />{{
-          t(tab === 'outbox' ? 'connections' : 'outbox')
-        }}
-      </button>
+      <h1 id="delivery-heading">{{ t('handoffs') }}</h1>
+      <nav class="segmented page-tabs" :aria-label="t('handoffs')">
+        <button
+          :class="{ active: tab === 'outbox' }"
+          :aria-current="tab === 'outbox' ? 'page' : undefined"
+          @click="changeTab('outbox')"
+        >
+          {{ t('outbox') }}<span>{{ number(workbench.deliveries.length) }}</span></button
+        ><button
+          :class="{ active: tab === 'connections' }"
+          :aria-current="tab === 'connections' ? 'page' : undefined"
+          @click="changeTab('connections')"
+        >
+          {{ t('connections') }}
+        </button>
+      </nav>
     </div>
-    <nav class="page-tabs" :aria-label="t('handoffs')">
-      <button
-        :class="{ active: tab === 'outbox' }"
-        :aria-current="tab === 'outbox' ? 'page' : undefined"
-        @click="changeTab('outbox')"
-      >
-        {{ t('outbox') }}<span>{{ number(workbench.deliveries.length) }}</span></button
-      ><button
-        :class="{ active: tab === 'connections' }"
-        :aria-current="tab === 'connections' ? 'page' : undefined"
-        @click="changeTab('connections')"
-      >
-        {{ t('connections') }}
-      </button>
-    </nav>
+    <p class="page-description">{{ t('handoffsDescription') }}</p>
     <ConnectionsPanel
       v-if="tab === 'connections'"
       ref="connections"
@@ -124,34 +116,20 @@ async function apply() {
       @dirty="connectionDirty = $event"
     />
     <template v-else
-      ><div class="stats-grid three">
-        <article class="stat-card">
-          <div class="stat-label">
-            <span>{{ t('pending') }}</span><AppIcon name="clock" :size="18" />
-          </div>
-          <strong>{{ number(summary.pending) }}</strong>
-        </article>
-        <article class="stat-card">
-          <div class="stat-label">
-            <span>{{ t('needsAttention') }}</span><AppIcon name="alert" :size="18" />
-          </div>
-          <strong>{{ number(summary.attention) }}</strong>
-        </article>
-        <article class="stat-card">
-          <div class="stat-label">
-            <span>{{ t('submitted') }}</span><AppIcon name="checkCircle" :size="18" />
-          </div>
-          <strong>{{ number(summary.submitted) }}</strong>
-        </article>
-      </div>
-      <div class="notice-banner">
-        <AppIcon name="info" :size="19" />
-        <div>
-          <p>{{ t('submissionNotDelivery') }}</p>
+      ><div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">{{ t('pending') }}</span><strong>{{ number(summary.pending) }}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">{{ t('needsAttention') }}</span><strong>{{ number(summary.attention) }}</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">{{ t('submitted') }}</span><strong>{{ number(summary.submitted) }}</strong>
         </div>
       </div>
+      <p class="notice"><AppIcon name="info" :size="15" />{{ t('submissionNotDelivery') }}</p>
       <div class="collection-toolbar">
-        <div class="segmented" :aria-label="t('filter')">
+        <div class="segmented" role="group" :aria-label="t('filter')">
           <button
             v-for="value in ['all', 'attention', 'submitted'] as const"
             :key="value"
@@ -162,17 +140,13 @@ async function apply() {
             {{ t(value === 'attention' ? 'needsAttention' : value) }}
           </button>
         </div>
-        <button class="text-button" @click="emit('reload')">
-          <AppIcon name="refresh" :size="16" />{{ t('refresh') }}
-        </button>
+        <button @click="emit('reload')"><AppIcon name="refresh" :size="15" />{{ t('refresh') }}</button>
       </div>
-      <div v-if="!jobs.length" class="panel empty-state large-empty">
-        <span class="empty-icon"><AppIcon name="mail" :size="32" /></span>
+      <div v-if="!jobs.length" class="empty-state large-empty">
+        <AppIcon name="mail" :size="32" />
         <h2>{{ t('noHandoffs') }}</h2>
         <p>{{ t('noHandoffsHint') }}</p>
-        <button @click="changeTab('connections')">
-          {{ t('configureHandoffs') }}<AppIcon name="arrowRight" :size="16" />
-        </button>
+        <button @click="changeTab('connections')">{{ t('configureHandoffs') }}</button>
       </div>
       <div v-else class="panel table-wrapper">
         <table class="data-table">
@@ -214,6 +188,7 @@ async function apply() {
                     class="icon-button"
                     :disabled="busy"
                     :aria-label="t('retry')"
+                    :title="t('retry')"
                     @click="open(job, 'retry')"
                   >
                     <AppIcon name="refresh" :size="17" /></button
@@ -222,6 +197,7 @@ async function apply() {
                     class="icon-button"
                     :disabled="busy"
                     :aria-label="t('cancelHandoff')"
+                    :title="t('cancelHandoff')"
                     @click="open(job, 'cancel')"
                   >
                     <AppIcon name="close" :size="17" />

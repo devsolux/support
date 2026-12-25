@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The interface uses the preferred language of the operating system and falls back to English. A language chosen in Settings wins, applies at once, and stays after a restart. Automatic returns to the system language. A language saved by an earlier version, also English, counts as chosen.
 - Arabic, with a complete right-to-left interface.
 - The menu bar and the microphone request on macOS are translated.
+- Ctrl/Cmd + , opens Settings.
 
 ### Changed
 
@@ -21,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linux has one format, the AppImage. It contains the libraries it needs and works without libfuse2. The `.deb` and `.rpm` packages are gone.
 - Windows has one installer. It needs no administrator rights and installs for the current user. The `.msi` is gone: if you installed it, uninstall that version first. Your notes and settings stay.
 - The Mac app is signed with a Developer ID and notarized when the credentials are set, with an Apple ID or an App Store Connect API key. Without a certificate it is signed without a name.
+- A new look for the whole interface, in light and dark: a floating sidebar with the search, quieter surfaces, and one accent color that marks only the main action, a recording, and the selection.
+- The recorder floats above every page and shows a live waveform and the elapsed time. Without a speech model, only Overview and Dictation offer the setup.
+- Settings has five parts: General, Dictation, AI, Telephony, and Backup. Save and Discard stay at the top, and unsaved edits stay when you open another part.
+- Overview shows notes, open reviews, and pending handoffs as links. The word count is gone.
 - `support --version` prints the version.
 - The copyright notice reads `Copyright (c) DevSolux (www.devsolux.com)` in the license, the installers, and the macOS About panel.
 - Installers include the full MIT License text as `LICENSE` in the application's resource folder.
@@ -28,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A filter or a search without a match in Intakes no longer says that there are no intakes.
+- In a very narrow or enlarged window, screen readers still get the names of the navigation buttons.
 - German, Turkish, and Spanish address you informally everywhere. Some telephony messages were formal.
 - Numbers, sizes, plurals, and dates follow the interface language. Form messages no longer appear in the language of the system.
 - A damaged language setting no longer keeps the workspace from opening.

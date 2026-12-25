@@ -145,6 +145,7 @@ test('saving interface preferences preserves the independent speech language', a
   const data = workspace();
   const wrapper = mount(SettingsPanel, {
     props: {
+      version: data.version,
       settings: settings(),
       models: [],
       credentials: data.credentials,
@@ -168,6 +169,7 @@ async function openSettings(value = settings()) {
   const data = workspace();
   const wrapper = mount(SettingsPanel, {
     props: {
+      version: data.version,
       settings: value,
       models: [],
       credentials: data.credentials,

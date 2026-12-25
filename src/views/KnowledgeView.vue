@@ -93,6 +93,9 @@ async function apply() {
     busy.value = false;
   }
 }
+function documentLanguage(code: string) {
+  return (LANGUAGE_NAMES as Record<string, string>)[code] ?? code;
+}
 function date(value: number) {
   return format(value, { dateStyle: 'medium' });
 }
@@ -100,33 +103,28 @@ function date(value: number) {
 <template>
   <section class="page knowledge-page" aria-labelledby="knowledge-heading">
     <div class="page-heading">
-      <div>
-        <p class="eyebrow">{{ t('localReference') }}</p>
-        <h1 id="knowledge-heading">{{ t('knowledge') }}</h1>
-        <p class="page-description">{{ t('knowledgeDescription') }}</p>
-      </div>
-      <div class="button-row">
+      <h1 id="knowledge-heading">{{ t('knowledge') }}</h1>
+      <div class="button-row import-row">
         <select v-model="importLanguage" :aria-label="t('documentLanguage')">
           <option v-for="code in documentLanguages" :key="code" :value="code">
             {{ LANGUAGE_NAMES[code] }}
           </option></select
         ><button class="primary" :disabled="busy" @click="importText">
-          <AppIcon name="upload" :size="17" />{{ t('importText') }}
+          <AppIcon name="upload" :size="16" />{{ t('importText') }}
         </button>
       </div>
     </div>
-    <div class="notice-banner">
-      <AppIcon name="shield" :size="20" />
-      <div>
-        <strong>{{ t('privateByDefault') }}</strong>
-        <p>{{ t('knowledgePrivacyHint') }}</p>
-      </div>
+    <p class="page-description">{{ t('knowledgeDescription') }}</p>
+    <div class="notice">
+      <AppIcon name="shield" :size="15" />
+      <p>
+        <strong>{{ t('privateByDefault') }}</strong> {{ t('knowledgePrivacyHint') }}
+      </p>
     </div>
     <div class="collection-toolbar">
-      <div class="segmented" :aria-label="t('knowledgeScope')">
+      <div class="segmented" role="group" :aria-label="t('knowledgeScope')">
         <button :class="{ active: scope === 'private' }" :aria-pressed="scope === 'private'" @click="scope = 'private'">
-          <AppIcon name="lock" :size="14" />{{ t('privateScope') }}</button
-        ><button
+          {{ t('privateScope') }}</button><button
           :class="{ active: scope === 'caller_safe' }"
           :aria-pressed="scope === 'caller_safe'"
           @click="scope = 'caller_safe'"
@@ -136,7 +134,7 @@ function date(value: number) {
       </div>
       <form class="search-form" @submit.prevent="search">
         <label class="search-field"
-          ><AppIcon name="search" :size="17" /><input
+          ><AppIcon name="search" :size="15" /><input
             v-model="query"
             v-max-bytes="500"
             type="search"
@@ -153,7 +151,7 @@ function date(value: number) {
       <button
         v-for="(hit, index) in hits"
         :key="`${hit.document_id}-${index}`"
-        class="search-result"
+        class="list-item search-result"
         @click="selectedId = hit.document_id"
       >
         <strong dir="auto">{{ hit.title }}</strong>
@@ -161,44 +159,45 @@ function date(value: number) {
         <span class="technical-code">SHA-256 {{ hit.source_hash.slice(0, 16) }}…</span>
       </button>
     </div>
-    <div v-if="!visible.length && !searched" class="panel empty-state large-empty">
-      <span class="empty-icon"><AppIcon name="book" :size="32" /></span>
+    <div v-if="!visible.length && !searched" class="empty-state large-empty">
+      <AppIcon name="book" :size="32" />
       <h2>{{ t('noKnowledge') }}</h2>
       <p>{{ t('noKnowledgeHint') }}</p>
-      <button :disabled="busy" @click="importText"><AppIcon name="upload" :size="16" />{{ t('importText') }}</button>
     </div>
     <div v-else class="master-detail">
       <div class="panel master-list">
         <button
           v-for="document in visible"
           :key="document.id"
-          class="knowledge-list-item"
+          class="list-item"
           :class="{ selected: selectedId === document.id }"
+          :aria-current="selectedId === document.id ? 'true' : undefined"
           @click="selectedId = document.id"
         >
-          <span class="file-icon"><AppIcon name="book" :size="20" /></span>
-          <div>
-            <strong dir="auto">{{ document.title }}</strong>
-            <p>
-              {{ date(document.created_at) }} · <bdi dir="ltr">v{{ document.version }}</bdi>
-            </p>
-          </div>
-          <AppIcon name="chevronRight" :size="15" />
+          <strong dir="auto">{{ document.title }}</strong>
+          <p>
+            {{ date(document.created_at) }} · <bdi dir="ltr">v{{ document.version }}</bdi>
+          </p>
         </button>
       </div>
-      <article v-if="selected" class="panel detail-panel">
+      <article v-if="selected" class="detail-panel">
         <header class="detail-heading">
-          <div>
-            <span class="badge">{{ t(selected.scope === 'private' ? 'privateScope' : 'callerSafeScope') }}</span>
-            <h2 dir="auto">{{ selected.title }}</h2>
-          </div>
-          <button class="icon-button" :aria-label="t('delete')" :disabled="busy" @click="open(selected, 'delete')">
-            <AppIcon name="trash" :size="18" />
+          <h2 dir="auto">{{ selected.title }}</h2>
+          <button
+            class="icon-button subtle-danger"
+            :aria-label="t('delete')"
+            :title="t('delete')"
+            :disabled="busy"
+            @click="open(selected, 'delete')"
+          >
+            <AppIcon name="trash" :size="17" />
           </button>
         </header>
-        <div class="document-meta">
-          <span>v{{ selected.version }}</span
-          ><span>{{ selected.language }}</span
+        <div class="detail-meta">
+          <span class="badge">{{ t(selected.scope === 'private' ? 'privateScope' : 'callerSafeScope') }}</span><bdi
+            dir="ltr"
+            >v{{ selected.version }}</bdi
+          ><span>{{ documentLanguage(selected.language) }}</span
           ><span>{{ date(selected.created_at) }}</span>
         </div>
         <button :disabled="busy" @click="open(selected, selected.scope === 'private' ? 'caller_safe' : 'private')">
@@ -211,9 +210,9 @@ function date(value: number) {
           <strong>SHA-256</strong><code>{{ selected.source_hash }}</code>
         </footer>
       </article>
-      <div v-else class="panel empty-state">
+      <div v-else class="empty-state large-empty">
         <AppIcon name="book" :size="30" />
-        <h3>{{ t('selectDocument') }}</h3>
+        <p>{{ t('selectDocument') }}</p>
       </div>
     </div>
     <ConfirmDialog

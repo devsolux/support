@@ -130,6 +130,11 @@ const navButton = (page: Page, label: string) =>
   page.locator('.sidebar').getByRole('button', { name: label, exact: true });
 const settingsButton = (page: Page, label: string) =>
   page.locator('.settings-actions').getByRole('button', { name: label, exact: true });
+const openPane = (page: Page, label: string) =>
+  page
+    .locator('.settings-panes')
+    .getByRole('button', { name: new RegExp(`^${label}`) })
+    .click();
 const commands = (page: Page) =>
   page.evaluate(() => (window as Window & { __SUPPORT_TEST_CALLS__: string[] }).__SUPPORT_TEST_CALLS__);
 
@@ -159,6 +164,7 @@ test('returning the native speech threshold to its original value permits naviga
   await mockDesktop(page);
   await page.goto('/');
   await navButton(page, en.settings).click();
+  await openPane(page, en.dictation);
   const slider = page.getByRole('slider');
   await slider.focus();
   await page.keyboard.press('ArrowRight');
@@ -204,6 +210,28 @@ test('saved Settings stay clean and subsequent edits replace the saved notice', 
   await expect(navButton(page, en.overview)).toHaveAttribute('aria-current', 'page');
 });
 
+test('an edit survives a change of the Settings part, and an invalid field in a hidden part is shown', async ({
+  page,
+}) => {
+  await mockDesktop(page);
+  await page.goto('/');
+  await expect(navButton(page, en.settings)).toBeEnabled();
+  await page.keyboard.press('Control+,');
+  await expect(navButton(page, en.settings)).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('combobox', { name: en.theme, exact: true }).selectOption('light');
+  await openPane(page, en.aiShort);
+  await page.getByRole('checkbox', { name: en.enableAi, exact: true }).check();
+  await openPane(page, en.general);
+  await expect(page.getByRole('combobox', { name: en.theme, exact: true })).toHaveValue('light');
+  await settingsButton(page, en.save).click();
+  const model = page.getByRole('textbox', { name: en.modelId, exact: true });
+  await expect(model).toBeFocused();
+  expect(await commands(page)).not.toContain('save_settings');
+  await model.fill('synthetic-model');
+  await settingsButton(page, en.save).click();
+  await expect(page.locator('.settings-actions')).toContainText(en.settingsSaved);
+});
+
 test('failed Settings saves retain edits and allow an explicit discard before leaving', async ({ page }) => {
   await mockDesktop(page, 'en', 'system', true);
   await page.goto('/');
@@ -222,6 +250,7 @@ test('SIP drafts can be canceled or explicitly discarded when leaving Settings',
   await mockDesktop(page);
   await page.goto('/');
   await navButton(page, en.settings).click();
+  await openPane(page, en.telephony);
   await page.getByRole('button', { name: en.addTrunk, exact: true }).click();
   await page.getByLabel(en.connectionName, { exact: true }).fill('Unsaved synthetic connection');
   await navButton(page, en.library).click();
@@ -231,6 +260,8 @@ test('SIP drafts can be canceled or explicitly discarded when leaving Settings',
   await page.getByRole('dialog').getByRole('button', { name: en.discard, exact: true }).click();
   await expect(navButton(page, en.library)).toHaveAttribute('aria-current', 'page');
   await navButton(page, en.settings).click();
+  await expect(page.locator('.settings-panes [aria-current]')).toHaveText(en.telephony);
+  await expect(page.getByRole('button', { name: en.addTrunk, exact: true })).toBeVisible();
   await expect(page.getByLabel(en.connectionName, { exact: true })).toHaveCount(0);
   expect(await commands(page)).not.toContain('telephony_commit');
 });
@@ -332,8 +363,11 @@ test('switching to Arabic and back while editing keeps the form, the page, and t
   await page.goto('/');
   await navButton(page, en.settings).click();
   await page.getByRole('combobox', { name: en.theme, exact: true }).selectOption('light');
+  await openPane(page, en.telephony);
   await page.getByRole('button', { name: en.addTrunk, exact: true }).click();
   await page.getByLabel(en.connectionName, { exact: true }).fill('Unsaved synthetic connection');
+  await expect(page.locator('.settings-panes').getByRole('img', { name: en.unsaved })).toBeVisible();
+  await openPane(page, en.general);
   await languageSelect(page, en.interfaceLanguage).selectOption('ar');
   await expectLanguage(page, 'ar');
   await expect(navButton(page, ar.settings)).toHaveAttribute('aria-current', 'page');
@@ -385,14 +419,17 @@ test('Arabic mirrors the layout and its arrows, and technical values keep their 
 
 for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, ar, uk, ru })) {
   for (const theme of ['dark', 'light'] as const) {
-    test(`${locale}/${theme}: pages and SIP forms fit the minimum viewport with offline assets`, async ({ page }) => {
+    test(`${locale}/${theme}: pages and SIP forms fit the minimum viewport with offline assets`, async ({
+      page,
+      baseURL,
+    }) => {
       await mockDesktop(page, locale, theme);
       await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme });
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       const external: string[] = [];
       page.on('request', (request) => {
-        if (!request.url().startsWith('http://localhost:1420/')) external.push(request.url());
+        if (!request.url().startsWith(baseURL!)) external.push(request.url());
       });
       await page.goto('/');
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
@@ -412,11 +449,15 @@ for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, ar, uk, ru
           true,
         );
       }
+      for (const pane of [messages.dictation, messages.aiShort, messages.backup, messages.telephony]) {
+        await openPane(page, pane);
+        expect(await page.locator('main').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+          true,
+        );
+      }
       const telephony = page.locator('.telephony-panel');
       await telephony.getByRole('button', { name: messages.addTrunk, exact: true }).click();
-      await expect(
-        page.locator('.settings-actions').getByRole('button', { name: messages.discard, exact: true }),
-      ).toBeDisabled();
+      await expect(page.locator('.settings-actions')).toBeHidden();
       await expect(telephony.getByLabel(messages.password, { exact: true })).toHaveAttribute('type', 'password');
       await expect(telephony.getByRole('button', { name: messages.saveConnection, exact: true })).toBeDisabled();
       for (const viewport of [
@@ -449,6 +490,7 @@ test('system theme follows the OS and a saved light preference overrides it', as
   await page.getByRole('combobox', { name: en.theme, exact: true }).selectOption('light');
   await page.locator('.settings-actions').getByRole('button', { name: en.save, exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await openPane(page, en.dictation);
   await expect(page.getByRole('combobox', { name: en.speechLanguage, exact: true })).toHaveValue('tr');
   await page.setViewportSize({ width: 1360, height: 900 });
   expect(await page.locator('main').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);

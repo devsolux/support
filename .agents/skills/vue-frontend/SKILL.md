@@ -62,7 +62,7 @@ Then wire it into `activeDraft` and the dirty tracking in `App.vue`. A new edita
 All styles live in `src/style.css` under `@layer reset, theme, base, layout, components, responsive`.
 
 - Use tokens such as `--surface`, `--text`, `--muted`, `--accent`, and `--danger`. A new token needs a value in `:root` and in `:root[data-theme='dark']`.
-- Breakpoints are 1500, 1180, 960, and 750 pixels. The minimum window is 800×620, and the document minimum is 360 pixels wide.
+- Breakpoints are 1180, 960, and 750 pixels. The minimum window is 800×620, and the document minimum is 360 pixels wide.
 - Fonts come from the system stack. Icons are local paths in `AppIcon.vue`. The CSP forbids remote fonts and images, and only `'self'` and `data:` images load.
 - Honor the existing `prefers-reduced-motion` block when adding animation.
 - Web platform support varies across WKWebView, WebView2, and WebKitGTK. Check newer CSS and JavaScript against all three, including the Safari level of macOS 13.

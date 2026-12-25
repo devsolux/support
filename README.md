@@ -27,7 +27,7 @@ Support runs entirely on your computer. There is no Support account, sign-in, li
 ### Dictation
 
 - On-device speech recognition with a Whisper GGML `.bin` model that you import. Model weights are never bundled or downloaded automatically.
-- A persistent capture bar, an editable transcript, autosave, and a focus mode.
+- A recorder with a live waveform that floats above every page, an editable transcript, autosave, and a focus mode.
 - 44 speech-language identifiers and a separate multilingual mode. English-only models require English, and unsupported combinations fail explicitly. An identifier is not a claim of verified recognition quality for every model.
 - Audio stays in bounded memory buffers and is never written to a file. Text is committed progressively.
 
@@ -69,6 +69,7 @@ Support runs entirely on your computer. There is no Support account, sign-in, li
 | ---------------------------- | -------------------------------------------------------------- |
 | **Ctrl/Cmd + K**             | Navigate or find a note                                        |
 | **Ctrl/Cmd + N**             | Create a note                                                  |
+| **Ctrl/Cmd + ,**             | Open Settings                                                  |
 | **Ctrl/Cmd + Shift + Space** | Start or stop dictation, when the global shortcut is available |
 
 ## Privacy and security
@@ -109,9 +110,9 @@ Each release explains how its files are signed, how to open a downloaded copy fo
 
 ## First launch
 
-1. Open **Settings** and import a trusted Whisper GGML `.bin` speech model.
+1. Open **Settings > Dictation** and import a trusted Whisper GGML `.bin` speech model.
 2. Choose the model, microphone, and speech language, then save.
-3. Start dictation from the capture bar or with **Ctrl/Cmd + Shift + Space**.
+3. Start dictation from the recorder or with **Ctrl/Cmd + Shift + Space**.
 
 Closing the window keeps Support in the tray with its native work running. Quitting waits for active operations to finish or be cancelled.
 

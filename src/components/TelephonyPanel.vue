@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '../native';
 import { LANGUAGE_NAMES, SPEECH_LANGUAGES, UI_LOCALES } from '../domain/types';
@@ -14,9 +14,11 @@ import {
   type TrunkConfig,
 } from '../domain/telephony';
 import { useFormat } from '../composables/useFormat';
+import AppIcon from './AppIcon.vue';
 import { vMaxBytes } from '../composables/maxBytes';
 const emit = defineEmits<{ dirty: [value: boolean] }>();
 const { t, te, locale } = useI18n();
+const id = useId();
 const { number } = useFormat();
 // Non-telephony codes (vault_locked, invalid_payload) have no SIP label; never show raw codes.
 const label = (code: string) => (te(code, 'en') ? t(code) : t('sip_internal'));
@@ -273,12 +275,10 @@ async function commitImport() {
 }
 </script>
 <template>
-  <section class="panel telephony-panel" aria-labelledby="telephony-heading">
-    <header class="panel-heading">
-      <h2 id="telephony-heading">{{ t('telephony') }}</h2>
-    </header>
+  <section class="panel setting-group telephony-panel" aria-labelledby="telephony-heading">
+    <h2 id="telephony-heading">{{ t('telephony') }}</h2>
     <p class="help">{{ t('sipVoiceBoundary') }}</p>
-    <nav class="button-row" :aria-label="t('telephony')">
+    <nav class="segmented" :aria-label="t('telephony')">
       <button
         v-for="s in sections"
         :key="s"
@@ -296,11 +296,17 @@ async function commitImport() {
     <p v-if="issue" role="alert" class="notice-banner">{{ label(issue) }}</p>
     <p v-if="notice" role="status">{{ t(notice) }}</p>
     <template v-if="section === 'sipTrunks'">
-      <div v-if="!trunk" class="button-row">
-        <label>{{ t('searchAction') }}<input v-model="query" type="search" dir="auto" /></label
+      <div v-if="!trunk" class="collection-toolbar">
+        <label class="search-field"
+          ><AppIcon name="search" :size="15" /><input
+            v-model="query"
+            type="search"
+            dir="auto"
+            :placeholder="t('searchAction')"
+            :aria-label="t('searchAction')" /></label
         ><button type="button" :disabled="busy" @click="editTrunk()">{{ t('addTrunk') }}</button>
       </div>
-      <p v-if="!trunk && !snapshot.trunks.length" class="empty-state">{{ t('noTrunks') }}</p>
+      <p v-if="!trunk && !snapshot.trunks.length" class="inline-empty">{{ t('noTrunks') }}</p>
       <ul v-if="!trunk" class="telephony-list">
         <li v-for="s in filteredTrunks" :key="s.config.id">
           <div>
@@ -324,8 +330,8 @@ async function commitImport() {
       </ul>
       <form v-if="trunk" class="settings-form" @submit.prevent="validateAndCheck">
         <p class="help">{{ t('unsavedChanges') }}</p>
-        <fieldset :disabled="busy || checking">
-          <legend>{{ t('sipTrunks') }}</legend>
+        <fieldset :disabled="busy || checking" :aria-labelledby="`${id}-sipTrunks`">
+          <h2 :id="`${id}-sipTrunks`">{{ t('sipTrunks') }}</h2>
           <div class="form-grid">
             <label
               >{{ t('connectionName')
@@ -432,13 +438,19 @@ async function commitImport() {
       </form>
     </template>
     <template v-else-if="section === 'phoneNumbers'">
-      <div v-if="!phone" class="button-row">
-        <label>{{ t('searchAction') }}<input v-model="query" type="search" dir="auto" /></label
+      <div v-if="!phone" class="collection-toolbar">
+        <label class="search-field"
+          ><AppIcon name="search" :size="15" /><input
+            v-model="query"
+            type="search"
+            dir="auto"
+            :placeholder="t('searchAction')"
+            :aria-label="t('searchAction')" /></label
         ><button type="button" :disabled="busy || !!importText || !snapshot.trunks.length" @click="editPhone()">
           {{ t('addPhoneNumber') }}
         </button>
       </div>
-      <p v-if="!phone && !snapshot.numbers.length" class="empty-state">{{ t('noPhoneNumbers') }}</p>
+      <p v-if="!phone && !snapshot.numbers.length" class="inline-empty">{{ t('noPhoneNumbers') }}</p>
       <ul v-if="!phone" class="telephony-list">
         <li v-for="n in filteredPhones" :key="n.edit.id">
           <div>
@@ -460,8 +472,8 @@ async function commitImport() {
         </li>
       </ul>
       <form v-if="phone" class="settings-form" @submit.prevent="savePhone">
-        <fieldset :disabled="busy">
-          <legend>{{ t('phoneNumbers') }}</legend>
+        <fieldset :disabled="busy" :aria-labelledby="`${id}-phoneNumbers`">
+          <h2 :id="`${id}-phoneNumbers`">{{ t('phoneNumbers') }}</h2>
           <div class="form-grid">
             <label>{{ t('publicNumber') }}<input v-model="phone.input" dir="ltr" maxlength="80" required /></label
             ><label
@@ -585,51 +597,3 @@ async function commitImport() {
     </template>
   </section>
 </template>
-<style scoped>
-.telephony-panel {
-  padding: 1.25rem;
-  margin-bottom: 1.5rem;
-}
-.telephony-panel nav {
-  flex-wrap: wrap;
-  margin: 1rem 0;
-}
-.telephony-panel nav [aria-pressed='true'] {
-  border-color: var(--accent);
-}
-.telephony-list {
-  list-style: none;
-  margin: 1rem 0;
-  padding: 0;
-}
-.telephony-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--border);
-}
-.telephony-list p {
-  margin: 0.35rem 0;
-}
-.telephony-panel label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin: 0.5rem 0;
-}
-.telephony-panel .check-row {
-  flex-direction: row;
-}
-.telephony-panel textarea {
-  width: 100%;
-  resize: vertical;
-}
-.telephony-panel .button-row {
-  flex-wrap: wrap;
-}
-.telephony-panel details {
-  margin-top: 1rem;
-}
-</style>

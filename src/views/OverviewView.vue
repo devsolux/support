@@ -2,18 +2,21 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Bootstrap, Note } from '../domain/types';
-import { activityByDay, noteTitle, wordCount, type Page, type Workbench } from '../domain/workbench';
+import { activityByDay, noteTitle, wordCount, type Page, type SettingsPane, type Workbench } from '../domain/workbench';
 import { useFormat } from '../composables/useFormat';
 import { formattingLocale } from '../domain/language';
 import AppIcon from '../components/AppIcon.vue';
 const props = defineProps<{ workspace: Bootstrap; workbench: Workbench; now: number; busy: boolean }>();
-const emit = defineEmits<{ navigate: [page: Page]; select: [id: string]; record: []; create: []; import: [] }>();
+const emit = defineEmits<{
+  navigate: [page: Page, pane?: SettingsPane];
+  select: [id: string];
+  create: [];
+  import: [];
+}>();
 const { t, locale } = useI18n();
 const { date, list, number } = useFormat();
 const notes = computed(() => props.workspace.notes.filter((note) => !note.archived));
-const totalWords = computed(() =>
-  props.workspace.notes.reduce((count, note) => count + wordCount(note.text, locale.value), 0),
-);
+const reviews = computed(() => props.workbench.tickets.filter((ticket) => ticket.status === 'open').length);
 const pending = computed(
   () => props.workbench.deliveries.filter((item) => item.state !== 'submitted' && item.state !== 'cancelled').length,
 );
@@ -30,138 +33,101 @@ function words(count: number) {
 <template>
   <section class="page overview-page" aria-labelledby="overview-heading">
     <div class="page-heading">
-      <div>
-        <p class="eyebrow">{{ date(now, { weekday: 'long', month: 'long', day: 'numeric' }) }}</p>
-        <h1 id="overview-heading">{{ t('overviewGreeting') }}</h1>
-        <p class="page-description">{{ t('overviewDescription') }}</p>
-      </div>
+      <h1 id="overview-heading">{{ t('overview') }}</h1>
       <button :disabled="busy" @click="emit('import')">
-        <AppIcon name="upload" :size="17" />{{ t('importText') }}
+        <AppIcon name="upload" :size="16" />{{ t('importText') }}
       </button>
     </div>
-    <div class="hero-card">
-      <div class="hero-content">
-        <span class="eyebrow accent"><span class="live-dot" />{{ t('desktopWorkspace') }}</span>
-        <h2>{{ t('heroTitle') }}</h2>
-        <p>{{ t('heroDescription') }}</p>
+    <p class="page-description">{{ date(now, { weekday: 'long', month: 'long', day: 'numeric' }) }}</p>
+    <section v-if="!model" class="setup-card">
+      <div>
+        <h2>{{ t('modelNotConfigured') }}</h2>
+        <p>{{ t('welcomeHint') }}</p>
         <div class="button-row">
-          <button class="primary" :disabled="busy" @click="model ? emit('record') : emit('navigate', 'settings')">
-            <AppIcon :name="model ? 'mic' : 'sliders'" :size="18" />{{
-              t(model ? 'startDictation' : 'setUpSpeech')
-            }}</button
-          ><button class="quiet" :disabled="busy" @click="emit('create')">
-            {{ t('writeInstead') }}<AppIcon name="arrowRight" :size="16" />
+          <button class="primary" @click="emit('navigate', 'settings', 'dictation')">
+            {{ t('setUpSpeech') }}</button><button :disabled="busy" @click="emit('create')">
+            {{ t('writeInstead') }}
           </button>
         </div>
       </div>
-      <div class="hero-art" aria-hidden="true">
-        <div class="wave-orbit">
-          <div class="wave-symbol">
-            <span
-              v-for="(height, index) in [16, 30, 48, 32, 68, 94, 60, 42, 74, 54, 32, 48, 22]"
-              :key="index"
-              :style="{ height: `${height}px` }"
-            />
-          </div>
-          <span class="orbit-label"><AppIcon name="lock" :size="13" />Support · {{ t('localBadge') }}</span>
-        </div>
+      <div class="wave-art" aria-hidden="true">
+        <span
+          v-for="(height, index) in [14, 26, 42, 28, 60, 82, 52, 36, 64, 46, 28, 40, 18]"
+          :key="index"
+          :style="{ height: `${height}%` }"
+        />
       </div>
-    </div>
+    </section>
     <div class="stats-grid">
-      <article class="stat-card">
-        <div class="stat-label">
-          <span>{{ t('totalNotes') }}</span><AppIcon name="note" :size="18" />
-        </div>
-        <strong>{{ number(notes.length) }}</strong><span class="stat-caption">{{ t('inYourLibrary') }}</span>
-      </article>
-      <article class="stat-card">
-        <div class="stat-label">
-          <span>{{ t('wordsCaptured') }}</span><AppIcon name="wave" :size="18" />
-        </div>
-        <strong>{{ number(totalWords) }}</strong><span class="stat-caption">{{ t('originalTextOnly') }}</span>
-      </article>
-      <article class="stat-card">
-        <div class="stat-label">
-          <span>{{ t('openReviews') }}</span><AppIcon name="ticket" :size="18" />
-        </div>
-        <strong>{{ number(workbench.tickets.filter((ticket) => ticket.status === 'open').length) }}</strong><button
-          class="stat-link"
-          @click="emit('navigate', 'tickets')"
-        >
-          {{ t('reviewIntakes') }}<AppIcon name="arrowUpRight" :size="13" />
-        </button>
-      </article>
-      <article class="stat-card">
-        <div class="stat-label">
-          <span>{{ t('pendingHandoffs') }}</span><AppIcon name="mail" :size="18" />
-        </div>
-        <strong>{{ number(pending) }}</strong><button class="stat-link" @click="emit('navigate', 'delivery')">
-          {{ t('viewOutbox') }}<AppIcon name="arrowUpRight" :size="13" />
-        </button>
-      </article>
+      <button class="stat-card" @click="emit('navigate', 'library')">
+        <span class="stat-label">{{ t('totalNotes') }}</span><strong>{{ number(notes.length) }}</strong
+        ><span class="stat-caption">{{ t('viewAll') }}<AppIcon name="chevronRight" :size="12" /></span></button
+      ><button class="stat-card" @click="emit('navigate', 'tickets')">
+        <span class="stat-label">{{ t('openReviews') }}</span><strong>{{ number(reviews) }}</strong
+        ><span class="stat-caption">{{ t('reviewIntakes') }}<AppIcon name="chevronRight" :size="12" /></span></button
+      ><button class="stat-card" @click="emit('navigate', 'delivery')">
+        <span class="stat-label">{{ t('pendingHandoffs') }}</span><strong>{{ number(pending) }}</strong
+        ><span class="stat-caption">{{ t('viewOutbox') }}<AppIcon name="chevronRight" :size="12" /></span>
+      </button>
     </div>
     <div class="overview-columns">
-      <section class="panel recent-panel">
+      <section class="panel">
         <header class="panel-heading">
           <h2>{{ t('recentNotes') }}</h2>
-          <button class="text-button" @click="emit('navigate', 'library')">
-            {{ t('viewAll') }}<AppIcon name="arrowRight" :size="15" />
-          </button>
         </header>
-        <div v-if="!notes.length" class="empty-state compact">
-          <span class="empty-icon"><AppIcon name="note" :size="28" /></span>
+        <div v-if="!notes.length" class="empty-state">
+          <AppIcon name="note" :size="28" />
           <h3>{{ t('firstNoteTitle') }}</h3>
           <p>{{ t('firstNoteHint') }}</p>
-          <button @click="emit('create')"><AppIcon name="plus" :size="16" />{{ t('newNote') }}</button>
+          <button :disabled="busy" @click="emit('create')"><AppIcon name="plus" :size="16" />{{ t('newNote') }}</button>
         </div>
-        <button v-for="note in notes.slice(0, 5)" :key="note.id" class="recent-note" @click="emit('select', note.id)">
-          <span class="file-icon"><AppIcon :name="note.ai_text ? 'sparkles' : 'note'" :size="20" /></span
-          ><span class="recent-note-body"
-            ><strong dir="auto">{{ title(note) }}</strong
-            ><span
-              >{{ date(note.updated_at, { month: 'short', day: 'numeric' }) }}<span aria-hidden="true"> · </span
-              >{{ words(wordCount(note.text, locale)) }}</span
-            ></span
-          ><span v-if="note.warning" class="badge warning">{{ t('needsReview') }}</span
-          ><AppIcon name="chevronRight" :size="17" />
-        </button>
+        <div v-else class="rows">
+          <button v-for="note in notes.slice(0, 6)" :key="note.id" class="row" @click="emit('select', note.id)">
+            <AppIcon :name="note.ai_text ? 'sparkles' : 'note'" :size="18" /><span class="row-text"
+              ><strong dir="auto">{{ title(note) }}</strong
+              ><span
+                >{{ date(note.updated_at, { month: 'short', day: 'numeric' }) }}<span aria-hidden="true"> · </span
+                >{{ words(wordCount(note.text, locale)) }}</span
+              ></span
+            ><span v-if="note.warning" class="badge warning">{{ t('needsReview') }}</span
+            ><AppIcon name="chevronRight" :size="14" />
+          </button>
+        </div>
       </section>
       <div class="overview-rail">
-        <section class="panel setup-panel">
+        <section class="panel">
           <header class="panel-heading">
             <h2>{{ t('yourSetup') }}</h2>
-            <AppIcon name="sliders" :size="18" />
           </header>
-          <div class="setup-row">
-            <span class="setup-check"><AppIcon name="check" :size="15" /></span>
-            <div>
-              <strong>{{ t('localWorkspace') }}</strong>
-              <p>{{ t('encryptedStorage') }}</p>
+          <div class="rows">
+            <div class="row">
+              <span class="state-icon done"><AppIcon name="check" :size="13" /></span>
+              <div class="row-text">
+                <strong>{{ t('localWorkspace') }}</strong>
+                <p>{{ t('encryptedStorage') }}</p>
+              </div>
             </div>
-            <span class="badge success">{{ t('ready') }}</span>
+            <button class="row" @click="emit('navigate', 'settings', 'dictation')">
+              <span class="state-icon" :class="{ done: model }"
+                ><AppIcon :name="model ? 'check' : 'mic'" :size="13" /></span
+              ><span class="row-text"
+                ><strong>{{ t('speechModel') }}</strong
+                ><span
+                  ><bdi>{{ model?.name ?? t('modelNotConfigured') }}</bdi></span
+                ></span
+              ><AppIcon name="chevronRight" :size="14" />
+            </button>
+            <button class="row" @click="emit('navigate', 'settings', 'ai')">
+              <span class="state-icon" :class="{ done: workspace.settings.ai.enabled }"
+                ><AppIcon :name="workspace.settings.ai.enabled ? 'check' : 'sparkles'" :size="13" /></span
+              ><span class="row-text"
+                ><strong>{{ t('optionalAi') }}</strong
+                ><span>{{ t(workspace.settings.ai.enabled ? 'configured' : 'disabledByDefault') }}</span></span
+              ><AppIcon name="chevronRight" :size="14" />
+            </button>
           </div>
-          <button class="setup-row" @click="emit('navigate', 'settings')">
-            <span :class="model ? 'setup-check' : 'setup-number'"
-              ><AppIcon v-if="model" name="check" :size="15" /><span v-else>{{ number(2) }}</span></span
-            >
-            <div>
-              <strong>{{ t('speechModel') }}</strong>
-              <p>
-                <bdi>{{ model?.name ?? t('modelNotConfigured') }}</bdi>
-              </p>
-            </div>
-            <AppIcon name="chevronRight" :size="16" />
-          </button>
-          <button class="setup-row" @click="emit('navigate', 'settings')">
-            <span class="setup-number"><AppIcon name="sparkles" :size="15" /></span>
-            <div>
-              <strong>{{ t('optionalAi') }}</strong>
-              <p>{{ t(workspace.settings.ai.enabled ? 'configured' : 'disabledByDefault') }}</p>
-            </div>
-            <AppIcon name="chevronRight" :size="16" />
-          </button>
         </section>
-        <section class="panel activity-panel">
+        <section class="panel">
           <header class="panel-heading">
             <h2>{{ t('thisWeek') }}</h2>
             <span class="muted small">{{ t('notesCreated') }}</span>
@@ -184,9 +150,6 @@ function words(count: number) {
           </div>
         </section>
       </div>
-    </div>
-    <div class="privacy-footnote">
-      <AppIcon name="shield" :size="16" /><span>{{ t('privacyFootnote') }}</span>
     </div>
   </section>
 </template>

@@ -148,31 +148,33 @@ Review first, then change things in this order: accessibility, conventions, craf
 
 1. Ground the direction in the product and name its single signature element.
 2. Change tokens before components, and give every token a light and dark value with a contrast figure.
-3. Make fixes concrete, for example `--faint` from `#6d7583` to `#656d7b`, which reaches 4.69:1 on `--accent-soft`, its worst background.
+3. Make fixes concrete, for example `--faint` as `#58585f`, which reaches 5.03:1 on the sidebar with a hovered fill, its worst background.
 4. Check the result at 800×620, in both themes, and in German and Turkish.
 5. Run the checks in the `vue-frontend` skill. Native menu changes also need the `tauri-desktop` skill.
 
-## Baseline on 2026-11-04
+## Baseline on 2026-12-25
 
 These were measured from the code on that date. Re-check before citing them, and treat items marked "product decision" as questions for the owner.
 
-| Area          | Observation                                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Contrast      | `--text`, `--muted`, `--faint`, and `--accent` reach 4.5:1 on `--bg`, `--surface`, `--surface-soft`, `--accent-soft`, and `--hero`. Worst pairs are light `--faint` on `--accent-soft` 4.69:1 and dark `--faint` on `--accent-soft` 4.95:1 |
-| Contrast      | Text on fills uses `--on-accent` and `--on-danger`. White on the light `--accent` is 5.65:1                                                                                                                                                |
-| Contrast      | Control edges stay subtle by default: light `--border-strong` on `--surface` is 1.44:1, dark 2.06:1. Increased contrast raises them to 4.51:1 and 5.54:1                                                                                   |
-| Contrast      | `prefers-contrast: more` overrides tokens in both themes, and every text pair there reaches 7:1                                                                                                                                            |
-| Type          | Sizes up to 13px come from `--type-label` 10px, `--type-footnote` 11px, `--type-callout` 12px, and `--type-body` 13px. 10px is used only for uppercase labels and keycaps                                                                  |
-| Accessibility | `prefers-reduced-motion` is handled. Focus width follows `--focus-width`, 4px under increased contrast                                                                                                                                     |
-| Menu bar      | The macOS menu holds About, Services, Hide, and Quit plus default menus. App commands such as New Note and Settings are not in it                                                                                                          |
-| Settings      | Settings is an in-window page, not an app-menu window. Product decision                                                                                                                                                                    |
-| Appearance    | The theme setting offers light, dark, and system, while the HIG favors following the system. Product decision                                                                                                                              |
-| Blur          | The only `backdrop-filter` is `blur(3px)` on `dialog::backdrop`                                                                                                                                                                            |
-| Identity      | The terracotta accent, darkened to `#b5401e` for contrast, with a warm hero tint is close to a common generated default. Ask what ties it to the product. Product decision                                                                 |
+| Area          | Observation                                                                                                                                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contrast      | Text reaches 4.5:1 on every ground, also with a hovered fill below it. Worst pairs: light `--faint` 5.03:1 and `--muted` 5.71:1 on the sidebar, dark `--faint` 4.66:1 and `--muted` 5.13:1 on `--elevated` |
+| Contrast      | `--accent` as text: light 4.79:1 on `--surface-soft`, dark 6.36:1 on `--accent-soft`. As an icon on a selection: 4.47:1 and 5.48:1. White on the light `--accent` is 5.65:1                                |
+| Contrast      | Edges of fields stay subtle: `--border-strong` on `--bg` is 1.54:1 light and 2.15:1 dark. Buttons have a fill and no edge. Increased contrast sets both edges to 5.20:1 and 6.86:1                         |
+| Contrast      | `prefers-contrast: more` overrides tokens in both themes, every text pair there reaches 7:1, and no surface is translucent                                                                                 |
+| Type          | `--type-footnote` 11px, `--type-callout` 12px, `--type-body` 13px, `--type-headline` 15px, `--type-title` 22px. Arabic uses one pixel more up to the headline. No uppercase labels                         |
+| Accent        | Marks the main action, an active recording, and the icon of the selection. At most one filled accent button belongs to a page, next to the one of the recorder                                             |
+| Shell         | The sidebar floats without a divider. The page heading sticks to the top. The recorder is the signature element and shows the voice bars of the app icon                                                   |
+| Accessibility | `prefers-reduced-motion` is handled. Focus width follows `--focus-width`, 4px under increased contrast. Push buttons are 30px high, the smallest target is 24px                                            |
+| Menu bar      | The macOS menu holds About, Services, Hide, and Quit plus default menus. App commands such as New Note and Settings are not in it                                                                          |
+| Settings      | Settings is an in-window page with five parts, not a window of the app menu. Product decision                                                                                                              |
+| Appearance    | The theme setting offers light, dark, and system, while the HIG favors following the system. Product decision                                                                                              |
+| Glass         | `backdrop-filter` is on the page heading and the recorder only, 94% opaque: legibility must not depend on the blur, and WKWebView cannot report reduced transparency                                       |
+| Identity      | The terracotta accent `#b5401e` comes from the app icon in `src-tauri/icons/source`. The surfaces around it are neutral grays                                                                              |
 
 ## Working rules
 
-- Numbers, not adjectives: "`#656d7b` on `#fff0e9`, 4.69:1" beats "a bit faint".
+- Numbers, not adjectives: "`#b5401e` on `#ececef`, 4.79:1" beats "a bit faint".
 - Cite what you opened, or label the point as your judgment. Never invent a guideline.
 - Name the trade-off when a guideline collides with a product need, then recommend.
 - Review the flow, not just the screen.

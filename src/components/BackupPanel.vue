@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
-import AppIcon from './AppIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 const emit = defineEmits<{ error: [value: unknown]; reload: []; dirty: [value: boolean] }>();
 const { t } = useI18n();
@@ -46,27 +45,22 @@ async function apply() {
 }
 </script>
 <template>
-  <section class="panel backup-panel">
-    <header class="panel-heading">
+  <section class="panel setting-group">
+    <h2>{{ t('privacyBackup') }}</h2>
+    <p class="help">{{ t('backupHint') }}</p>
+    <div class="backup-option">
       <div>
-        <h2>{{ t('privacyBackup') }}</h2>
-        <p class="help">{{ t('backupHint') }}</p>
-      </div>
-      <AppIcon name="shield" :size="24" />
-    </header>
-    <div class="backup-options">
-      <div>
-        <span class="file-icon"><AppIcon name="download" :size="20" /></span>
         <h3>{{ t('exportBackup') }}</h3>
         <p>{{ t('exportBackupHint') }}</p>
-        <button @click="mode = 'export'">{{ t('exportBackup') }}</button>
       </div>
+      <button @click="mode = 'export'">{{ t('exportBackup') }}</button>
+    </div>
+    <div class="backup-option">
       <div>
-        <span class="file-icon"><AppIcon name="restore" :size="20" /></span>
         <h3>{{ t('restoreBackup') }}</h3>
         <p>{{ t('restoreBackupHint') }}</p>
-        <button @click="mode = 'restore'">{{ t('restoreBackup') }}</button>
       </div>
+      <button @click="mode = 'restore'">{{ t('restoreBackup') }}</button>
     </div>
     <p v-if="notice" role="status" class="success-notice">{{ t(notice) }}</p>
     <p class="help">{{ t('retentionHint') }}</p>

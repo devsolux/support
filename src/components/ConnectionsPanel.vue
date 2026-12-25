@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { invoke } from '../native';
 import { useI18n } from 'vue-i18n';
 import { addresses, INTENTS, type Integrations } from '../domain/workbench';
@@ -9,6 +9,7 @@ import AppIcon from './AppIcon.vue';
 const props = defineProps<{ settings: Integrations; credential: 'saved' | 'missing' | 'locked' }>();
 const emit = defineEmits<{ error: [value: unknown]; reload: []; dirty: [value: boolean] }>();
 const { t } = useI18n();
+const id = useId();
 const clone = (value: Integrations): Integrations => JSON.parse(JSON.stringify(value)) as Integrations;
 const draft = ref(clone(props.settings));
 const baseline = ref(clone(props.settings));
@@ -127,10 +128,23 @@ async function testConnection() {
 </script>
 <template>
   <form class="settings-form connections-form" @submit.prevent="save">
-    <fieldset :disabled="busy">
-      <legend>{{ t('smtpConnection') }}</legend>
+    <div class="settings-actions">
+      <p class="help" role="status">{{ notice ? t(notice) : dirty ? t('unsaved') : '' }}</p>
+      <button type="button" :disabled="busy || !dirty" @click="discard">{{ t('discard') }}</button><button
+        class="primary"
+        :disabled="busy || !settingsDirty"
+        type="submit"
+      >
+        {{ t('save') }}
+      </button>
+    </div>
+    <fieldset :disabled="busy" :aria-labelledby="`${id}-smtpConnection`">
+      <h2 :id="`${id}-smtpConnection`">{{ t('smtpConnection') }}</h2>
       <p class="help">{{ t('smtpHint') }}</p>
-      <label class="check-row"><input v-model="draft.smtp.enabled" type="checkbox" />{{ t('enableSmtp') }}</label>
+      <label class="setting-row"
+        ><span class="setting-name">{{ t('enableSmtp') }}</span
+        ><input v-model="draft.smtp.enabled" type="checkbox" class="switch"
+      /></label>
       <div class="form-grid">
         <label
           >{{ t('smtpHost')
@@ -162,7 +176,7 @@ async function testConnection() {
           }}<input v-model="draft.smtp.username" dir="ltr" maxlength="320" autocomplete="off" spellcheck="false"
         /></label>
       </div>
-      <div class="credential-header">
+      <div class="credential-header button-row">
         <label for="smtp-password">{{ t('smtpPassword') }}</label><span class="badge">{{
           t(credential === 'saved' ? 'keySaved' : credential === 'locked' ? 'keyLocked' : 'keyMissing')
         }}</span>
@@ -194,8 +208,8 @@ async function testConnection() {
         </button>
       </div>
     </fieldset>
-    <fieldset :disabled="busy">
-      <legend>{{ t('departmentsRouting') }}</legend>
+    <fieldset :disabled="busy" :aria-labelledby="`${id}-departmentsRouting`">
+      <h2 :id="`${id}-departmentsRouting`">{{ t('departmentsRouting') }}</h2>
       <p class="help">{{ t('routingHint') }}</p>
       <div v-if="!draft.departments.length" class="inline-empty">
         <AppIcon name="folder" :size="22" />
@@ -203,7 +217,8 @@ async function testConnection() {
       </div>
       <section v-for="department in draft.departments" :key="department.id" class="department-form">
         <header>
-          <label class="check-row"><input v-model="department.enabled" type="checkbox" />{{ t('enabled') }}</label
+          <label class="check-row"
+            ><input v-model="department.enabled" type="checkbox" class="switch" />{{ t('enabled') }}</label
           ><button
             type="button"
             class="icon-button"
@@ -253,15 +268,5 @@ async function testConnection() {
         <AppIcon name="plus" :size="16" />{{ t('addDepartment') }}
       </button>
     </fieldset>
-    <div class="settings-actions">
-      <p class="help" role="status">{{ notice ? t(notice) : dirty ? t('unsaved') : '' }}</p>
-      <button type="button" :disabled="busy || !dirty" @click="discard">{{ t('discard') }}</button><button
-        class="primary"
-        :disabled="busy || !settingsDirty"
-        type="submit"
-      >
-        {{ t('save') }}
-      </button>
-    </div>
   </form>
 </template>

@@ -7,7 +7,7 @@ import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { canSendToAi, selectedAiModel } from './domain/editor';
 import { PROVIDER_NAMES, type AiAction, type AiRequest, type Note, type Settings } from './domain/types';
 import { textDirection } from './domain/language';
-import { duration, type Page } from './domain/workbench';
+import type { Page, SettingsPane } from './domain/workbench';
 import { useFormat } from './composables/useFormat';
 import { useValidationMessages } from './composables/useValidationMessages';
 import { useWorkspace } from './composables/useWorkspace';
@@ -16,6 +16,7 @@ import AppIcon from './components/AppIcon.vue';
 import BrandMark from './components/BrandMark.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import CommandPalette from './components/CommandPalette.vue';
+import RecorderBar from './components/RecorderBar.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
 import BackupPanel from './components/BackupPanel.vue';
 import OverviewView from './views/OverviewView.vue';
@@ -50,6 +51,9 @@ const { data: workbench, loading: workbenchLoading, initialized: workbenchReady 
 // The saved language is known only after the first attempt to open the workspace. No text appears before that.
 const started = ref(false);
 const page = ref<Page>('overview');
+// Settings opens at the part that was used last, unless a button leads to a certain one.
+const settingsPane = ref<SettingsPane>('general');
+const modifier = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl ';
 const viewDirty = ref(false);
 const settingsDirty = ref(false);
 const backupDirty = ref(false);
@@ -81,9 +85,6 @@ const nav: { page: Page; key: string; icon: string }[] = [
   { page: 'delivery', key: 'handoffs', icon: 'mail' },
 ];
 const needsWorkbench = computed(() => ['overview', 'tickets', 'knowledge', 'delivery', 'health'].includes(page.value));
-const currentTitle = computed(() =>
-  t(nav.find((item) => item.page === page.value)?.key ?? (page.value === 'health' ? 'systemHealth' : 'settings')),
-);
 const openReviews = computed(() => workbench.value.tickets.filter((ticket) => ticket.status === 'open').length);
 const aiAvailable = computed(
   () =>
@@ -164,10 +165,14 @@ function keydown(event: KeyboardEvent) {
     event.preventDefault();
     palette.value = true;
   }
-  // A held Ctrl/Cmd+N must not create one note per auto-repeat.
-  if (letter === 'n' && !event.shiftKey && !event.repeat) {
+  if (event.key === ',') {
     event.preventDefault();
-    void newNote();
+    void changePage('settings');
+  }
+  // A held Ctrl/Cmd+N must not create one note per auto-repeat.
+  if (letter === 'n' && !event.shiftKey) {
+    event.preventDefault();
+    if (!event.repeat) void newNote();
   }
 }
 onMounted(() => {
@@ -249,11 +254,15 @@ async function discardAndContinue() {
     discarding.value = false;
   }
 }
-async function changePage(value: Page) {
-  if (value === page.value) return;
-  if (!navigationAllowed(() => changePage(value))) return;
+async function changePage(value: Page, pane?: SettingsPane) {
+  if (value === page.value) {
+    if (pane) settingsPane.value = pane;
+    return;
+  }
+  if (!navigationAllowed(() => changePage(value, pane))) return;
   try {
     await w.flush();
+    if (pane) settingsPane.value = pane;
     page.value = value;
   } catch (error) {
     w.fail(error);
@@ -280,11 +289,11 @@ async function newNote() {
   });
 }
 async function record() {
-  if (!navigationAllowed(record)) return;
   if (!speechReady.value) {
-    await changePage('settings');
+    await changePage('settings', 'dictation');
     return;
   }
+  if (!navigationAllowed(record)) return;
   if (recordingActive.value) {
     page.value = 'workspace';
     return;
@@ -416,24 +425,25 @@ async function refreshAll() {
 </script>
 <template>
   <div v-if="!started" class="boot-screen" aria-busy="true">
-    <span class="brand-mark large"><BrandMark :size="36" /></span>
+    <span class="brand-mark large"><BrandMark :size="38" /></span>
     <h1>Support</h1>
     <span class="spinner" />
   </div>
   <div v-else class="app-shell">
     <a class="skip-link" href="#main-content">{{ t('skipToContent') }}</a>
-    <aside class="sidebar" :aria-label="t('mainNavigation')">
+    <aside class="sidebar">
       <div class="brand">
-        <span class="brand-mark"><BrandMark :size="24" /></span
-        ><strong lang="en" dir="ltr">Support<span class="brand-dot">.</span></strong
-        ><span class="version">1.0</span>
+        <span class="brand-mark"><BrandMark :size="18" /></span><strong lang="en" dir="ltr">Support</strong>
       </div>
-      <button class="primary new-note-button" :disabled="!ready || pending" @click="newNote">
-        <AppIcon name="plus" :size="18" /><span>{{ t('newNote') }}</span
-        ><kbd>N</kbd>
+      <button class="command-trigger" :disabled="!ready" @click="palette = true">
+        <AppIcon name="search" :size="15" /><span>{{ t('quickSearch') }}</span
+        ><kbd aria-hidden="true">{{ modifier }}K</kbd>
       </button>
-      <span class="nav-caption">{{ t('workspaceLabel') }}</span>
-      <nav class="main-nav">
+      <button class="new-note-button" :disabled="!ready || pending" @click="newNote">
+        <AppIcon name="plus" :size="16" /><span>{{ t('newNote') }}</span
+        ><kbd aria-hidden="true">{{ modifier }}N</kbd>
+      </button>
+      <nav class="main-nav" :aria-label="t('mainNavigation')">
         <button
           v-for="item in nav"
           :key="item.page"
@@ -442,56 +452,37 @@ async function refreshAll() {
           :disabled="!ready"
           @click="changePage(item.page)"
         >
-          <AppIcon :name="item.icon" :size="19" /><span>{{ t(item.key) }}</span
+          <AppIcon :name="item.icon" :size="17" /><span>{{ t(item.key) }}</span
           ><span v-if="item.page === 'tickets' && openReviews" class="nav-count">{{ number(openReviews) }}</span>
         </button>
       </nav>
       <div class="sidebar-bottom">
-        <nav class="main-nav secondary-nav">
+        <nav class="main-nav secondary-nav" :aria-label="t('settings')">
           <button
             :class="{ active: page === 'health' }"
             :aria-current="page === 'health' ? 'page' : undefined"
             :disabled="!ready"
             @click="changePage('health')"
           >
-            <AppIcon name="activity" :size="19" /><span>{{ t('systemHealth') }}</span></button
+            <AppIcon name="activity" :size="17" /><span>{{ t('systemHealth') }}</span></button
           ><button
             :class="{ active: page === 'settings' }"
             :aria-current="page === 'settings' ? 'page' : undefined"
             :disabled="!ready"
             @click="changePage('settings')"
           >
-            <AppIcon name="settings" :size="19" /><span>{{ t('settings') }}</span>
+            <AppIcon name="settings" :size="17" /><span>{{ t('settings') }}</span>
           </button>
         </nav>
-        <div class="local-card">
-          <span class="local-card-icon"><AppIcon name="shield" :size="21" /></span>
-          <div>
-            <strong>{{ t('localFirst') }}</strong>
-            <p>{{ t('noAccountNeeded') }}</p>
-          </div>
-        </div>
         <button class="quit-button" @click="closeWindow(true).catch(w.fail)">
-          <AppIcon name="logout" :size="16" />{{ t('quit') }}
+          <AppIcon name="logout" :size="17" /><span>{{ t('quit') }}</span>
         </button>
       </div>
     </aside>
     <div class="main-shell">
-      <header class="topbar">
-        <div class="breadcrumb">
-          <span>Support</span><span aria-hidden="true">/</span><strong>{{ currentTitle }}</strong>
-        </div>
-        <div class="topbar-actions">
-          <span class="desktop-badge"><span class="live-dot" />{{ t(desktop ? 'desktopMode' : 'browserPreview') }}</span
-          ><button class="command-trigger" :disabled="!ready" @click="palette = true">
-            <AppIcon name="search" :size="16" /><span>{{ t('quickSearch') }}</span
-            ><kbd>⌘ / Ctrl K</kbd>
-          </button>
-        </div>
-      </header>
       <main id="main-content" class="main-view" tabindex="-1">
         <div v-if="error" role="alert" class="error-banner">
-          <AppIcon name="alert" :size="22" />
+          <AppIcon name="alert" :size="20" />
           <div>
             <strong>{{ t('errorTitle') }}</strong>
             <p>{{ errorMessage }}</p>
@@ -508,7 +499,7 @@ async function refreshAll() {
           <button class="icon-button" :aria-label="t('dismiss')" @click="error = null"><AppIcon name="close" /></button>
         </div>
         <div v-if="loading && !ready" class="boot-screen">
-          <span class="brand-mark large"><BrandMark :size="36" /></span>
+          <span class="brand-mark large"><BrandMark :size="38" /></span>
           <h1>Support</h1>
           <p>{{ t('loading') }}</p>
           <span class="spinner" />
@@ -556,7 +547,7 @@ async function refreshAll() {
             @ai="openAi"
             @cancel-ai="cancelAi"
             @create="newNote"
-            @settings="changePage('settings')"
+            @settings="changePage('settings', $event)"
             @intake="intake"
             @flags="flags(selected, $event)"
           />
@@ -603,71 +594,39 @@ async function refreshAll() {
             @navigate="changePage"
             @refresh="refreshAll"
           />
-          <div v-else class="settings-container">
-            <SettingsPanel
-              ref="settingsPanel"
-              :settings="data.settings"
-              :models="data.models"
-              :credentials="data.credentials"
-              :supported="data.supported_speech_languages"
-              :speech-busy="recordingActive"
-              :ai-busy="!!data.ai_note_id"
-              :shortcut-available="data.shortcut_available"
-              @saved="savedSettings"
-              @reload="refreshAll"
-              @error="w.fail"
-              @dirty="settingsDirty = $event"
-            /><BackupPanel @error="w.fail" @reload="refreshAll" @dirty="backupDirty = $event" />
-          </div>
+          <SettingsPanel
+            v-else
+            ref="settingsPanel"
+            v-model:pane="settingsPane"
+            :version="data.version"
+            :settings="data.settings"
+            :models="data.models"
+            :credentials="data.credentials"
+            :supported="data.supported_speech_languages"
+            :speech-busy="recordingActive"
+            :ai-busy="!!data.ai_note_id"
+            :shortcut-available="data.shortcut_available"
+            @saved="savedSettings"
+            @reload="refreshAll"
+            @error="w.fail"
+            @dirty="settingsDirty = $event"
+          >
+            <BackupPanel @error="w.fail" @reload="refreshAll" @dirty="backupDirty = $event" />
+          </SettingsPanel>
         </template>
       </main>
-      <footer v-if="ready && data" class="capture-bar" :class="{ 'is-recording': recordingActive }">
-        <div class="capture-info">
-          <span class="capture-indicator" :class="{ listening: recordingActive }"
-            ><AppIcon name="mic" :size="19"
-          /></span>
-          <div>
-            <strong
-              >{{ t(data.recording.phase)
-              }}<span v-if="recordingActive" class="elapsed">{{ duration(data.recording.elapsed_ms) }}</span></strong
-            >
-            <p>{{ recordingActive ? t('captureLimit') : t('capturePrivacy') }}</p>
-          </div>
-        </div>
-        <div
-          v-if="recordingActive"
-          class="audio-meter"
-          role="meter"
-          :aria-label="t('microphone')"
-          :aria-valuenow="Math.round(data.recording.level * 100)"
-          :aria-valuemin="0"
-          :aria-valuemax="100"
-        >
-          <span :style="{ width: `${Math.min(1, Math.max(0, data.recording.level)) * 100}%` }" />
-        </div>
-        <div class="capture-controls">
-          <span v-if="!recordingActive" class="shortcut-hint"
-            ><kbd>⌘ / Ctrl</kbd><kbd>⇧</kbd><kbd>{{ t('spaceKey') }}</kbd></span
-          ><button
-            v-if="recordingActive"
-            class="icon-button"
-            :disabled="data.recording.phase === 'finalizing'"
-            :aria-label="t('cancelCapture')"
-            @click="stop(true)"
-          >
-            <AppIcon name="close" /></button
-          ><button
-            v-if="recordingActive"
-            class="record-button active"
-            :disabled="data.recording.phase === 'finalizing'"
-            @click="stop()"
-          >
-            <AppIcon name="stop" :size="16" />{{ t('stop') }}</button
-          ><button v-else class="record-button" :disabled="pending || noteBusy" @click="record">
-            <AppIcon name="mic" :size="17" />{{ t(speechReady ? 'record' : 'setUpSpeech') }}
-          </button>
-        </div>
-      </footer>
+      <!-- Without a speech model there is nothing to record, so only the dictation page asks for one here. -->
+      <RecorderBar
+        v-if="ready && data && (speechReady || recordingActive || page === 'workspace')"
+        :recording="data.recording"
+        :active="recordingActive"
+        :speech-ready="speechReady"
+        :busy="pending || noteBusy"
+        :modifier="modifier"
+        @record="record"
+        @stop="stop()"
+        @cancel="stop(true)"
+      />
     </div>
     <CommandPalette
       v-if="palette && data"
