@@ -86,6 +86,7 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 - Closing the window emits `support:close-requested`, and the frontend decides. `finish_close` is the only way out, so drafts and active jobs get a chance to resolve.
 - macOS's predefined Quit item would skip `ExitRequested`. `main_menu` in `lib.rs` replaces it with a custom item for that reason, so keep that path when editing menus.
 - Tray and menu labels come from `native_locale::text`, which compiles in `src/locales/*.json`. Take the language from `AppCore::language`, never from `settings.ui_locale`, which can be `auto`. `update_tray_language` runs after a locale change and when the window gets the focus.
+- macOS shows the microphone request and file dialogs in the languages of `CFBundleLocalizations` in `Info.plist`. A new language also needs `macos/<language>.lproj/InfoPlist.strings` and its entry in `bundle.macOS.files`.
 - The global shortcut may fail to register. Report that through `shortcut_available`; do not treat it as fatal.
 - Single-instance activation calls `show_main`.
 

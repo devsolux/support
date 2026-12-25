@@ -2,4 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>NSMicrophoneUsageDescription</key><string>Support uses the microphone to transcribe speech locally on this device.</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>de</string><string>tr</string><string>es</string><string>fr</string><string>ar</string><string>uk</string><string>ru</string></array>
 </dict></plist>

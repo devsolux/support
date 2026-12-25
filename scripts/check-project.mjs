@@ -61,6 +61,20 @@ for (const locale of locales) {
     assert.equal(forms, reference[key].includes('|') ? PLURAL_FORMS[locale].length : 1, `Forms: ${locale}.${key}`);
   }
 }
+// macOS shows the microphone request, the application menu, and file dialogs in these languages only.
+const bundledLanguages = /<key>CFBundleLocalizations<\/key><array>(.*?)<\/array>/.exec(
+  await read('src-tauri/Info.plist'),
+)?.[1];
+assert.deepEqual(
+  [...(bundledLanguages ?? '').matchAll(/<string>(\w+)<\/string>/g)].map((match) => match[1]),
+  locales,
+);
+for (const locale of locales) {
+  const file = `${locale}.lproj/InfoPlist.strings`;
+  assert.equal(config.bundle.macOS.files[`Resources/${file}`], `macos/${file}`);
+  assert.match(await read(`src-tauri/macos/${file}`), /^"NSMicrophoneUsageDescription" = "[^"]+";\n$/);
+}
+
 const ignored = new Set(['node_modules', 'target', 'dist', '.git', 'gen', 'test-results', 'playwright-report']);
 async function files(directory) {
   const output = [];
