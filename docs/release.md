@@ -1,6 +1,14 @@
 # Releases
 
-A release starts from a pushed tag such as `v1.2.3`. GitHub builds it for six targets, signs it, checks it, and publishes it in one step, or publishes nothing. SoluxHub, the DevSolux launcher, installs and updates Support from these releases; Support itself has no updater.
+A release starts from a pushed tag such as `v1.2.3`. GitHub builds it for six targets, signs it, checks it, and publishes it in one step, or publishes nothing. Support has no update logic of its own: only SoluxHub, the DevSolux launcher, installs and updates it. The files can also be downloaded by hand.
+
+## How a release reaches a person
+
+1. This repository builds, signs, and publishes the files as a GitHub release. GitHub is the only place that stores them.
+2. DevSolux Studio (`https://devsolux.com`) reads the list of releases. It tells SoluxHub which version exists and redirects a download to the file on GitHub.
+3. SoluxHub asks only Studio. It downloads the package, checks its Sigstore bundle, asks the person, and installs or updates Support.
+
+The proof is the Sigstore bundle, not the server: a wrong link in Studio can never install a foreign app. SoluxHub is not available to the public yet, so texts for people name the download by hand first.
 
 ## Project profile
 
@@ -44,7 +52,7 @@ A release starts from a pushed tag such as `v1.2.3`. GitHub builds it for six ta
    cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml
    ```
 
-   Move the entries below `[Unreleased]` in `CHANGELOG.md` into a section `## [1.2.3] - <date>`. Commit. The message must not contain `[skip ci]` or a similar mark, because GitHub would then ignore the tag as well.
+   Give `CHANGELOG.md` a section `## [1.2.3] - <date of the release>` with what changed for the people who use Support. Entries below `[Unreleased]` move there. Commit. The message must not contain `[skip ci]` or a similar mark, because GitHub would then ignore the tag as well.
 
 2. Run `make release-check` on this commit. If it fails, fix the cause and start again.
 3. Run `make release-tag`. It refuses if a file is uncommitted or if the last `make release-check` did not pass for exactly this commit.
@@ -58,6 +66,22 @@ A release starts from a pushed tag such as `v1.2.3`. GitHub builds it for six ta
 5. If a job fails because of a service, start only the failed jobs again. If the code has to change, use the next higher version. A tag is never moved or used again, and a published release is never changed.
 
 To withdraw a version, mark its release as a prerelease on GitHub and publish a higher version. SoluxHub never goes back to an older one.
+
+## New start at 1.0.0
+
+Support begins again with version 1.0.0. For this start, and only for it, the release and the tag `v1.0.0` from December 11, 2026 are deleted, and the number is used once more. If the first run for the new `v1.0.0` fails before the release is published and the code has to change, the owner may allow the tag to be deleted and set again. From the published release 1.0.0 on, the rules above apply without exception.
+
+Sigstore's public log cannot be deleted, so the files of the old release keep a valid proof for this repository and the tag `v1.0.0`. This is accepted.
+
+### People with the old copy
+
+SoluxHub never replaces an app with the same or a lower version. On a Mac it offers no update for the old 1.0.0. On Windows and Linux it does not know the old copy and offers Support as a new app. The old copy is therefore removed once by hand:
+
+- **macOS:** quit Support, move it to the Trash, and install the new version.
+- **Windows:** uninstall Support in **Settings → Apps**, also if it came from the `.msi`, and leave **Delete the application data** unchecked.
+- **Linux:** delete the old AppImage, or remove the package if it came from the `.deb` or `.rpm`.
+
+Notes and settings stay. They are in the data folder of `com.support.desktop`, and the key is in the credential store, both outside the app. The Windows uninstaller deletes the data only if that box is ticked, the `.msi` never does, and the format of the data has not changed. The text of every release repeats these steps (`scripts/release/notes.mjs`).
 
 ## The workflow
 
@@ -113,7 +137,7 @@ cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Every other file has its own `<file>.sigstore.json` and verifies the same way. Release 1.0.0 has older file names and no bundle for its `SHA256SUMS`. A Sigstore signature proves where a file came from. It does not satisfy Gatekeeper or SmartScreen, which still warn about a file without the signature of Apple or Microsoft.
+Every other file has its own `<file>.sigstore.json` and verifies the same way. A Sigstore signature proves where a file came from. It does not satisfy Gatekeeper or SmartScreen, which still warn about a file without the signature of Apple or Microsoft.
 
 ## Local checks
 

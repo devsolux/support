@@ -94,7 +94,7 @@ Support enforces these safety limits. They are not performance qualification res
 
 ## Installation
 
-Install Support with SoluxHub, the DevSolux launcher for macOS, Windows, and Linux, which also installs its updates. Support has no updater of its own. Without SoluxHub, download the file for your computer from the [latest release](https://github.com/devsolux/support/releases/latest), and do the same for a new version.
+Download the file for your computer from the [latest release](https://github.com/devsolux/support/releases/latest), and do the same for a new version. SoluxHub, the DevSolux launcher for macOS, Windows, and Linux, installs and updates Support for you, but it is not available to the public yet. Support does not look for new versions itself.
 
 | Platform                         | File                                                  | Requirements                                                                                                            |
 | -------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -104,7 +104,7 @@ Install Support with SoluxHub, the DevSolux launcher for macOS, Windows, and Lin
 | Windows 11, ARM                  | `Support-<version>-windows-arm64.exe`                 | The same                                                                                                                |
 | Linux, x86_64 and ARM            | `Support-<version>-linux-x86_64.AppImage`, `-aarch64` | glibc 2.39 or newer (such as Ubuntu 24.04, Debian 13, or RHEL 10), and an unlocked Secret Service such as GNOME Keyring |
 
-Release 1.0.0 still has older file names and formats. If you installed its `.msi` on Windows, uninstall that version first. Your notes and settings stay.
+Support was published once before, on December 11, 2026, also as version 1.0.0. If you have that copy, [remove it once](docs/release.md#people-with-the-old-copy) before you install the new one. Your notes and settings stay.
 
 Each release explains how its files are signed, how to open a downloaded copy for the first time, and how to check it with cosign. [docs/release.md](docs/release.md#verifying-a-download) has the same commands.
 
@@ -268,7 +268,7 @@ Imports accept a JSON array of at most 100 rows and 256,000 UTF-8 bytes, with a 
 
 ## Limitations
 
-Support 1.0.0 does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, or model training. It offers no outgoing calls and takes no autonomous business actions.
+Support does not include an automated inbound-call dialogue, a CRM adapter, embedding-based retrieval, executable or downloaded voice skills, or model training. It offers no outgoing calls and takes no autonomous business actions.
 
 A certified telephony product still needs the complete voice and media workflow, real carrier interoperability, and security and load qualification. The Mac app and the Windows installer carry the signatures of Apple and Microsoft only after the signing credentials are in the release environment. Treat this version as an implementation in progress, not a certified telephony product.
 

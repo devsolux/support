@@ -12,18 +12,30 @@ macOS blocks a downloaded copy, because Apple has not notarized it. SoluxHub ins
 
 const windowsFirstStart = `### First start on Windows
 
-Windows SmartScreen warns about the installer, because it has no Authenticode signature. Check the file as described below, then choose **More info → Run anyway**.`;
+Windows SmartScreen warns about the installer, because it has no Authenticode signature. Check the file as described above, then choose **More info → Run anyway**.`;
+
+// Until nobody has that copy any more. Its uninstallers keep the data unless a person ticks the box.
+const oldCopy = `### If you have the copy from December 11, 2026
+
+${APP} was published once before, also as version 1.0.0. SoluxHub never replaces an app with the same version, and the new installer cannot remove an \`.msi\`. Remove that copy once, then install this version:
+
+- **macOS:** quit ${APP} and move it to the Trash.
+- **Windows:** uninstall ${APP} in **Settings → Apps**. Leave **Delete the application data** unchecked.
+- **Linux:** delete the old AppImage, or remove the package if you installed the \`.deb\` or \`.rpm\`.
+
+Your notes and settings are stored elsewhere and stay.`;
 
 export function releaseNotes({ version, changes, plan, repository = REPOSITORY }) {
   const example = fileName('linux-x86_64', '.AppImage', version);
   const parts = [
     changes || 'This version has no section in the changelog.',
-    `## Update
+    `## Install and update
 
-- **With SoluxHub**, on macOS, Linux and Windows: it offers the new version by itself.
-- **Without SoluxHub:** quit ${APP}, download the new version below and install it over the old one. Your notes and settings stay.
+- **By hand:** quit ${APP}, download the file for your computer below and install it over the old version. Your notes and settings stay.
+- **With SoluxHub**, the DevSolux launcher for macOS, Linux and Windows: it installs ${APP} and its updates. It is not available to the public yet.
 
-${APP} 1.0.0 for Windows also existed as an \`.msi\`. The new installer cannot remove that version, so uninstall it first in **Settings → Apps**. Your notes and settings stay.`,
+${APP} does not look for new versions itself.`,
+    oldCopy,
     `## Signatures
 
 | Platform | Besides Sigstore |

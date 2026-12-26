@@ -55,6 +55,8 @@ test('the notes describe the signatures and explain the first start only where i
   const plain = text([]);
   for (const part of ['- A change.', 'With SoluxHub', 'cosign verify-blob', '.msi', 'refs/tags/v1.2.3'])
     assert.ok(plain.includes(part), part);
+  assert.ok(plain.indexOf('**By hand:**') < plain.indexOf('**With SoluxHub**'), 'People outside have no SoluxHub yet.');
+  assert.doesNotMatch(plain, /github\.com\/devsolux\/soluxhub|devsolux\.com\/release/);
   assert.match(plain, /First start on macOS/);
   assert.match(plain, /First start on Windows/);
   const full = text([...certificate, ...login, ...azure]);

@@ -41,6 +41,12 @@ test('a version that is already published, or lower than one, stops', (t) => {
   }
 });
 
+test('the first release needs no earlier one', (t) => {
+  const { result, output } = prepare(t, { ...tagged('1.0.0'), PUBLISHED: '' }, { version: '1.0.0' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(output, /^version=1\.0\.0$/m);
+});
+
 test('a missing changelog section stops a tag', (t) => {
   const { result } = prepare(t, tagged('9.8.7'), { changelog: false });
   assert.equal(result.status, 1);

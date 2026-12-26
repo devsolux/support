@@ -131,7 +131,7 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 - `.github/workflows/release.yml` is the only workflow. It runs only on `push: tags: ['v*']` or `workflow_dispatch`, sets top-level `permissions: contents: read` with any write grant on the job, has a `concurrency` group, and pins every action to a full commit SHA. `make check` enforces this and the runner names.
 - It builds the six targets, signs with the platform secrets in the `release` environment, gives every file and `SHA256SUMS` a Sigstore bundle, checks and starts the finished files, and publishes the release in one step or not at all. A manual run publishes nothing. `sign` and `publish` check out nothing and run no code from the repository. The workflow does not repeat `make ci`.
 - [docs/release.md](docs/release.md) holds the project profile, the file names, and the procedure. `scripts/release/files.mjs` is the only list of release files.
-- Support has no updater, and none may be added: no plugin, update check, update key, or `latest.json`. SoluxHub installs and updates it on macOS, Windows, and Linux from the GitHub release. It accepts a file only with its exact name, its Sigstore bundle, and the identifier `com.support.desktop`. The registry key that it needs on Windows is written by the installer (`src-tauri/windows/hooks.nsh`), never by the app.
+- The registry key that SoluxHub needs on Windows is written by the installer (`src-tauri/windows/hooks.nsh`), never by the app.
 - The app starts without arguments and never writes into its own folder, bundle, or AppImage.
 
 **Product boundary**
@@ -160,6 +160,12 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 | New command or event       | Payload check, fake IPC handlers, and fixtures in `tests/fixtures/workspace.ts` when the bootstrap shape moves |
 
 The application has no mock backend. Test adapters stay in `tests/`.
+
+## Installation and updates
+
+- Only SoluxHub installs and updates this app. It gets versions and downloads from DevSolux Studio, and the files are in this repository's GitHub releases.
+- The app has no update logic of its own. Add none: no updater, no check for new versions, no update key, no `latest.json`.
+- SoluxHub accepts a file only with its exact name, its Sigstore bundle from this repository's release workflow, the app ID and the version of the tag. Never change these without a new contract.
 
 ## Checks and releases
 
