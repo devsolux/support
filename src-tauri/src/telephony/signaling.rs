@@ -231,7 +231,7 @@ impl Session {
         .map_err(|_| error("sip_invalid_config"))?;
         let endpoint = Arc::new(
             EndpointBuilder::new()
-                .with_user_agent("Support/1.0.0")
+                .with_user_agent(concat!("Support/", env!("CARGO_PKG_VERSION")))
                 .with_transport_layer(tl)
                 .with_cancel_token(token.child_token())
                 .with_allows(vec![

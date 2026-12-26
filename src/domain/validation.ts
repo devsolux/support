@@ -31,6 +31,8 @@ const bounded =
   (max: number): Check =>
   (value) =>
     text(value) && new TextEncoder().encode(value as string).length <= max && !(value as string).includes('\0');
+// Any release may answer here. A fixed number would lock people out of their workspace after an update.
+const appVersion: Check = (value) => text(value) && /^\d+\.\d+\.\d+$/.test(value as string);
 const credential = oneOf(['saved', 'missing', 'locked']);
 export const isNote = shape({
   id: text,
@@ -76,7 +78,7 @@ export const isRecording = shape({
 });
 const model = shape({ id: text, name: text, size_bytes: integer, multilingual: bool });
 export const isBootstrap = shape({
-  version: oneOf(['1.0.0']),
+  version: appVersion,
   settings: isSettings,
   notes: list(isNote),
   models: list(model),
