@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { filledWorkbench, workspace } from '../fixtures/workspace';
+import { about, filledWorkbench, release, workspace } from '../fixtures/workspace';
 import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
 import en from '../../src/locales/en.json' with { type: 'json' };
 import de from '../../src/locales/de.json' with { type: 'json' };
@@ -18,6 +18,7 @@ async function mockDesktop(
   theme = 'system',
   failSettingsSave = false,
   workbench = structuredClone(EMPTY_WORKBENCH),
+  notes = release('A synthetic change.'),
 ) {
   const data = workspace();
   data.settings.speech_threshold = Math.fround(data.settings.speech_threshold);
@@ -28,18 +29,22 @@ async function mockDesktop(
     (value?: unknown) => (computer.settings = value ?? computer.settings),
   );
   await page.addInitScript(
-    ({ data, workbench, locale, theme, failSettingsSave }) => {
+    ({ data, workbench, locale, theme, failSettingsSave, about }) => {
       data.settings.ui_locale = locale as typeof data.settings.ui_locale;
       data.settings.theme = theme as typeof data.settings.theme;
       const callbacks = new Map<number, (value: unknown) => void>();
       let next = 1;
       const calls: string[] = [];
+      const handlers = new Map<string, number>();
       const computer = window as unknown as {
         __SUPPORT_TEST_SYSTEM__: () => Promise<string>;
         __SUPPORT_TEST_SETTINGS__: (value?: unknown) => Promise<typeof data.settings | null>;
       };
       Object.assign(window, {
+        isTauri: true,
         __SUPPORT_TEST_CALLS__: calls,
+        __SUPPORT_TEST_SEND__: (event: string, payload: unknown) =>
+          callbacks.get(handlers.get(event)!)!({ event, id: 0, payload }),
         __TAURI_INTERNALS__: {
           transformCallback: (callback: (value: unknown) => void) => {
             const id = next++;
@@ -51,9 +56,12 @@ async function mockDesktop(
             calls.push(command);
             switch (command) {
               case 'plugin:event|listen':
+                handlers.set(args.event as string, args.handler as number);
                 return next++;
               case 'plugin:event|unlisten':
                 return null;
+              case 'about':
+                return structuredClone(about);
               case 'system_language':
                 return computer.__SUPPORT_TEST_SYSTEM__();
               case 'bootstrap':
@@ -115,7 +123,7 @@ async function mockDesktop(
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
       });
     },
-    { data, workbench, locale, theme, failSettingsSave },
+    { data, workbench, locale, theme, failSettingsSave, about: about(notes) },
   );
   return computer;
 }
@@ -480,6 +488,196 @@ for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, ar, uk, ru
     });
   }
 }
+
+const openAbout = async (page: Page) => {
+  await expect(page.locator('.new-note-button')).toBeEnabled();
+  await page.evaluate(() =>
+    (window as unknown as { __SUPPORT_TEST_SEND__: (event: string, payload: unknown) => void }).__SUPPORT_TEST_SEND__(
+      'support:menu',
+      'about',
+    ),
+  );
+  await expect(page.locator('.about-dialog')).toBeVisible();
+  // The dialog grows a little while it appears, which would change every measurement.
+  await page.locator('.about-dialog').evaluate((dialog) => Promise.all(dialog.getAnimations().map((a) => a.finished)));
+};
+const scroll = (page: Page) =>
+  page.locator('.release-notes').evaluate((panel) => ({
+    top: Math.round(panel.scrollTop),
+    range: panel.scrollHeight - panel.clientHeight,
+    sideways: panel.scrollWidth - panel.clientWidth,
+  }));
+const thousand = () => [
+  ...Array.from({ length: 999 }, (_, index) => `Synthetic change ${index + 1}`),
+  'The unique last change',
+];
+
+test('About is in the search, shows the version once, and Settings has neither the version nor the notes', async ({
+  page,
+}) => {
+  await mockDesktop(page);
+  await page.goto('/');
+  await page.locator('.command-trigger').click();
+  await page.getByRole('combobox', { name: en.commandPalette }).fill('About');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'About Support' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('1.0.0')).toHaveCount(1);
+  await expect(dialog.getByRole('region', { name: en.whatsNew })).toContainText('A synthetic change.');
+  expect(await dialog.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.command-trigger')).toBeFocused();
+  await navButton(page, en.settings).click();
+  for (const pane of [en.general, en.dictation, en.aiShort, en.telephony, en.backup]) {
+    await openPane(page, pane);
+    await expect(page.locator('main')).not.toContainText('1.0.0');
+    await expect(page.locator('main')).not.toContainText(en.whatsNew);
+  }
+});
+
+test('the notes panel is 450 px high for one entry, for none, and for a thousand', async ({ browser }) => {
+  const sizes = [];
+  for (const notes of [release('Short'), null, release(...thousand())]) {
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+    await mockDesktop(page, 'en', 'light', false, undefined, notes);
+    await page.goto('/');
+    await openAbout(page);
+    expect((await page.locator('.release-notes').boundingBox())!.height).toBe(450);
+    const { range } = await scroll(page);
+    if (notes && range) expect(range).toBeGreaterThan(10_000);
+    else expect(range).toBe(0);
+    if (!notes) await expect(page.locator('.release-notes')).toHaveText(en.noReleaseNotes);
+    const dialog = page.locator('.about-dialog');
+    expect(await dialog.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+    sizes.push(await dialog.boundingBox());
+    await page.close();
+  }
+  expect(sizes[1]).toEqual(sizes[0]);
+  expect(sizes[2]).toEqual(sizes[0]);
+});
+
+test('long notes scroll with the wheel and the keyboard while the rest of the dialog stays', async ({ page }) => {
+  await mockDesktop(page, 'en', 'light', false, undefined, release(...thousand()));
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto('/');
+  await openAbout(page);
+  const panel = page.locator('.release-notes');
+  const last = page.getByText('The unique last change');
+  const heading = page.getByRole('heading', { name: en.whatsNew });
+  const before = await heading.boundingBox();
+  const lastIsVisible = async () => {
+    const [line, box] = [(await last.boundingBox())!, (await panel.boundingBox())!];
+    return line.y >= box.y && line.y + line.height <= box.y + box.height;
+  };
+  await expect(panel).toBeFocused();
+  expect(await scroll(page)).toMatchObject({ top: 0, sideways: 0 });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await scroll(page)).top).toBeGreaterThan(0);
+  await page.keyboard.press('PageDown');
+  await expect.poll(async () => (await scroll(page)).top).toBeGreaterThan(300);
+  await page.keyboard.press('End');
+  await expect.poll(lastIsVisible).toBe(true);
+  await page.keyboard.press('Home');
+  await expect.poll(async () => (await scroll(page)).top).toBe(0);
+  await panel.hover();
+  await page.mouse.wheel(0, 1_000_000);
+  await expect.poll(lastIsVisible).toBe(true);
+  // At the end the wheel moves nothing behind the panel either.
+  await page.mouse.wheel(0, 1000);
+  expect(await heading.boundingBox()).toEqual(before);
+  expect(await page.locator('.about-dialog').evaluate((dialog) => dialog.scrollTop)).toBe(0);
+  // Opening it again while it is open keeps the place, also when the focus is on the button.
+  const { top } = await scroll(page);
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('.about-dialog').getByRole('button', { name: en.dismiss })).toBeFocused();
+  await openAbout(page);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  expect((await scroll(page)).top).toBe(top);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openAbout(page);
+  expect((await scroll(page)).top).toBe(0);
+});
+
+test('a long address and code wrap inside the notes, and code keeps its lines', async ({ page }) => {
+  const address = `https://example.invalid/${'long'.repeat(120)}`;
+  const notes = release(address)!;
+  notes.blocks.push({ type: 'code', text: `first line\n  second line ${'x'.repeat(400)}\nthird line` });
+  await mockDesktop(page, 'en', 'dark', false, undefined, notes);
+  await page.goto('/');
+  await openAbout(page);
+  expect((await scroll(page)).sideways).toBe(0);
+  const code = page.locator('.release-notes pre');
+  await expect(code).toHaveCSS('white-space', 'pre-wrap');
+  expect((await code.innerText()).split('\n')).toHaveLength(3);
+  await page.keyboard.press('End');
+  const bottom = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    return box.y + box.height;
+  };
+  await expect.poll(async () => (await bottom('.release-notes pre')) <= (await bottom('.release-notes'))).toBe(true);
+});
+
+test('About gives way only in a window that is too low, keeps its button, and returns to 450 px', async ({ page }) => {
+  await mockDesktop(page, 'de', 'light', false, undefined, release(...thousand()));
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto('/');
+  await openAbout(page);
+  const height = async () => (await page.locator('.release-notes').boundingBox())!.height;
+  const close = page.locator('.about-dialog').getByRole('button', { name: de.dismiss });
+  expect(await height()).toBe(450);
+  for (const viewport of [
+    { width: 800, height: 620 },
+    { width: 400, height: 330 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const dialog = (await page.locator('.about-dialog').boundingBox())!;
+    expect(dialog.y).toBeGreaterThanOrEqual(0);
+    expect(dialog.y + dialog.height).toBeLessThanOrEqual(viewport.height);
+    expect(await height()).toBeLessThan(450);
+    expect(await height()).toBeGreaterThanOrEqual(120);
+    expect((await scroll(page)).sideways).toBe(0);
+    await expect(close).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 1360, height: 900 });
+  expect(await height()).toBe(450);
+  // Twice the text size, as the zoom of the system sets it.
+  await page.addStyleTag({
+    content: ':root { --type-callout: 24px; --type-body: 26px; --type-headline: 30px; --type-title: 44px; }',
+  });
+  const enlarged = (await page.locator('.about-dialog').boundingBox())!;
+  expect(enlarged.y + enlarged.height).toBeLessThanOrEqual(900);
+  expect(await height()).toBeGreaterThan(300);
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('About is translated, and in Arabic the English notes keep their direction', async ({ browser, baseURL }) => {
+  for (const [locale, messages] of Object.entries({ en, de, tr, es, fr, ar, uk, ru })) {
+    const page = await browser.newPage({ viewport: { width: 800, height: 620 } });
+    const external: string[] = [];
+    page.on('request', (request) => {
+      if (!request.url().startsWith(baseURL!)) external.push(request.url());
+    });
+    await mockDesktop(page, locale);
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    const before = await commands(page);
+    await openAbout(page);
+    await expect(page.getByRole('dialog', { name: messages.about.replace('{name}', 'Support') })).toBeVisible();
+    await expect(page.getByRole('region', { name: messages.whatsNew })).toHaveCSS(
+      'direction',
+      locale === 'ar' ? 'rtl' : 'ltr',
+    );
+    await expect(page.locator('.release-notes li')).toHaveCSS('direction', 'ltr');
+    // Opening it asks the desktop for nothing more, and the network for nothing at all.
+    expect(await commands(page)).toEqual(before);
+    expect(external).toEqual([]);
+    await page.close();
+  }
+});
 
 test('system theme follows the OS and a saved light preference overrides it', async ({ page }) => {
   await mockDesktop(page);

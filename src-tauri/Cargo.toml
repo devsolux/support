@@ -15,6 +15,10 @@ unused_dependencies = "warn"
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Reads CHANGELOG.md during the build. The app contains only the result.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [dependencies]
 # The application is a native process; no application server is started.
@@ -68,6 +72,9 @@ tempfile = "3"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Only names the windows. It has to stay in the range that the GTK crates of Tauri use.
 glib = "0.22"
+
+[dev-dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [features]
 isolated-workspace = []

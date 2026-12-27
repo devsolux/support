@@ -473,7 +473,7 @@
   "history_restored": "Restaurée depuis une sauvegarde chiffrée. Vérifiez-la sur cet appareil.",
   "history_delivery_retry": "Nouvel essai d’envoi",
   "history_delivery_cancel": "Transmission annulée",
-  "menuAbout": "À propos de Support",
+  "about": "À propos de {name}",
   "menuSettings": "Paramètres…",
   "menuServices": "Services",
   "menuHide": "Masquer Support",
@@ -496,5 +496,7 @@
   "general": "Général",
   "aiShort": "IA",
   "backup": "Sauvegarde",
-  "version": "Version {version}"
+  "version": "Version {version}",
+  "whatsNew": "Nouveautés",
+  "noReleaseNotes": "Aucune note de version n’est disponible pour cette version."
 }

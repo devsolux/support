@@ -229,7 +229,44 @@ export const isTelephonySnapshot = shape({
     16,
   ),
 });
+/** One of several shapes, told apart by the field `type`. */
+const variant =
+  (shapes: Record<string, Record<string, Check>>): Check =>
+  (value) => {
+    const type = (value as { type?: unknown } | null)?.type;
+    return typeof type === 'string' && Object.hasOwn(shapes, type) && shape(shapes[type]!)(value);
+  };
+// The notes are part of the app itself, so their length needs no limit. Both kinds of parts can contain more of their kind.
+const releaseInlines: Check = (value) => list(releaseInline, Infinity)(value);
+const releaseBlocks: Check = (value) => list(releaseBlock, Infinity)(value);
+const releaseInline = variant({
+  text: { text },
+  code: { text },
+  strong: { content: releaseInlines },
+  emphasis: { content: releaseInlines },
+  break: {},
+});
+const releaseBlock = variant({
+  heading: { level: oneOf([1, 2, 3, 4, 5, 6]), content: releaseInlines },
+  paragraph: { content: releaseInlines },
+  list: { start: nullable(integer), items: list(releaseBlocks, Infinity) },
+  quote: { blocks: releaseBlocks },
+  code: { text },
+  rule: {},
+});
+export const isAbout = shape({
+  name: text,
+  version: text,
+  notes: nullable(
+    shape({
+      version: text,
+      date: nullable((value) => text(value) && /^\d{4}-\d{2}-\d{2}$/.test(value as string)),
+      blocks: releaseBlocks,
+    }),
+  ),
+});
 export const commandChecks: Record<string, Check> = {
+  about: isAbout,
   telephony_profiles: list(
     shape({
       id: text,

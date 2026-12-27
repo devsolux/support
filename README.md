@@ -63,6 +63,7 @@ Support runs entirely on your computer. There is no Support account, sign-in, li
 - Eight bundled interface languages: English, German, Turkish, Spanish, French, Arabic with a right-to-left layout, Ukrainian, and Russian. Interface language and speech language are independent.
 - The interface follows the preferred languages of the operating system, in their order, and uses English when none is supported. A language chosen in Settings always wins. **Automatic** returns to the system language.
 - Local SVG icons and system fonts. Nothing loads from a CDN.
+- **About Support** shows the version and what is new in it. It is in the app menu on macOS, and everywhere in the tray and the search. The notes come from the entry of this version in `CHANGELOG.md`, which the build puts into the app, so they need no network.
 - Leaving edited settings or a connection, or quitting, offers **Cancel** or **Discard changes**. Active saves finish first, and discarding a SIP draft cancels its check before leaving.
 
 | Shortcut                     | Action                                                         |

@@ -20,4 +20,5 @@ Support is a private workspace on your own computer for dictation, notes, refere
 - SIP connections and phone numbers that you can set up and check. Voice calls are blocked.
 - Encrypted storage, credentials only in the credential store of your system, and backups protected by a passphrase.
 - Light and dark appearance, and eight languages: English, German, Turkish, Spanish, French, Arabic, Ukrainian, and Russian. Support follows the language of your system until you choose one.
+- **About Support** in the app menu, the tray, and the search, with the version and what is new in it.
 - Versions for macOS 13 or later, Windows, and Linux, each for Intel or AMD and for ARM processors.

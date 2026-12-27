@@ -473,7 +473,7 @@
   "history_restored": "Aus einem verschlüsselten Backup wiederhergestellt. Prüfe es auf diesem Gerät.",
   "history_delivery_retry": "Übermittlung erneut versucht",
   "history_delivery_cancel": "Übergabe abgebrochen",
-  "menuAbout": "Über Support",
+  "about": "Über {name}",
   "menuSettings": "Einstellungen …",
   "menuServices": "Dienste",
   "menuHide": "Support ausblenden",
@@ -496,5 +496,7 @@
   "general": "Allgemein",
   "aiShort": "KI",
   "backup": "Sicherung",
-  "version": "Version {version}"
+  "version": "Version {version}",
+  "whatsNew": "Neuerungen",
+  "noReleaseNotes": "Für diese Version sind keine Versionshinweise verfügbar."
 }

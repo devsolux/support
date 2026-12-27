@@ -4,7 +4,7 @@ import App from '../../src/App.vue';
 import { createInterfaceI18n, messages } from '../../src/locales';
 import type { Settings } from '../../src/domain/types';
 import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
-import { workspace } from '../fixtures/workspace';
+import { about, workspace } from '../fixtures/workspace';
 
 type Handler = (event: { payload: unknown }) => void;
 const ipc = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), handlers: new Map<string, unknown>() }));
@@ -32,6 +32,7 @@ beforeEach(() => {
     return () => {};
   });
   ipc.invoke.mockReset().mockImplementation(async (command: string, args: { settings: Settings }) => {
+    if (command === 'about') return about();
     if (command === 'system_language') return system;
     if (command === 'bootstrap') return { ...workspace(), settings: structuredClone(saved) };
     if (command === 'workbench_snapshot') return structuredClone(EMPTY_WORKBENCH);

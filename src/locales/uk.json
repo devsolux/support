@@ -473,7 +473,7 @@
   "history_restored": "Відновлено із зашифрованої резервної копії. Перевірте на цьому пристрої.",
   "history_delivery_retry": "Повторна спроба надсилання",
   "history_delivery_cancel": "Передавання скасовано",
-  "menuAbout": "Про Support",
+  "about": "Про {name}",
   "menuSettings": "Налаштування…",
   "menuServices": "Служби",
   "menuHide": "Сховати Support",
@@ -496,5 +496,7 @@
   "general": "Загальні",
   "aiShort": "ШІ",
   "backup": "Резервні копії",
-  "version": "Версія {version}"
+  "version": "Версія {version}",
+  "whatsNew": "Що нового",
+  "noReleaseNotes": "Для цієї версії немає приміток до випуску."
 }

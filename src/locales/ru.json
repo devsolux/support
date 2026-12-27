@@ -473,7 +473,7 @@
   "history_restored": "Восстановлено из зашифрованной резервной копии. Проверьте на этом устройстве.",
   "history_delivery_retry": "Повторная попытка отправки",
   "history_delivery_cancel": "Передача отменена",
-  "menuAbout": "О программе Support",
+  "about": "О программе {name}",
   "menuSettings": "Настройки…",
   "menuServices": "Службы",
   "menuHide": "Скрыть Support",
@@ -496,5 +496,7 @@
   "general": "Основные",
   "aiShort": "ИИ",
   "backup": "Резервные копии",
-  "version": "Версия {version}"
+  "version": "Версия {version}",
+  "whatsNew": "Что нового",
+  "noReleaseNotes": "Для этой версии нет примечаний к выпуску."
 }

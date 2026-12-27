@@ -4,8 +4,15 @@ import { useI18n } from 'vue-i18n';
 import type { Note } from '../domain/types';
 import { noteTitle, type Page } from '../domain/workbench';
 import AppIcon from './AppIcon.vue';
-const props = defineProps<{ notes: Note[] }>();
-const emit = defineEmits<{ close: []; navigate: [page: Page]; select: [id: string]; create: []; record: [] }>();
+const props = defineProps<{ notes: Note[]; productName?: string }>();
+const emit = defineEmits<{
+  close: [];
+  navigate: [page: Page];
+  select: [id: string];
+  create: [];
+  record: [];
+  about: [];
+}>();
 const { t, locale } = useI18n();
 const id = useId();
 const dialog = ref<HTMLDialogElement>();
@@ -44,6 +51,16 @@ const commands = computed<Command[]>(() => {
       icon: pageIcons[page],
       execute: () => emit('navigate', page),
     })),
+    ...(props.productName
+      ? [
+          {
+            id: 'about',
+            title: t('about', { name: props.productName }),
+            icon: 'info',
+            execute: () => emit('about'),
+          },
+        ]
+      : []),
     ...props.notes
       .filter((note) => !note.archived)
       .map((note) => ({

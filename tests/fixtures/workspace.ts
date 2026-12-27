@@ -1,3 +1,4 @@
+import type { About, ReleaseBlock } from '../../src/domain/about';
 import { EMPTY_WORKBENCH, type Workbench } from '../../src/domain/workbench';
 import { SPEECH_LANGUAGES, type Bootstrap, type Note, type Settings } from '../../src/domain/types';
 
@@ -36,6 +37,24 @@ export const workspace = (): Bootstrap => ({
   supported_speech_languages: [...SPEECH_LANGUAGES],
   shortcut_available: true,
   ai_note_id: null,
+});
+/** One category with these entries. */
+export const release = (...entries: string[]): About['notes'] => ({
+  version: '1.0.0',
+  date: '2026-01-01',
+  blocks: [
+    { type: 'heading', level: 3, content: [{ type: 'text', text: 'Added' }] },
+    {
+      type: 'list',
+      start: null,
+      items: entries.map((text): ReleaseBlock[] => [{ type: 'paragraph', content: [{ type: 'text', text }] }]),
+    },
+  ],
+});
+export const about = (notes: About['notes'] = release('A synthetic change.')): About => ({
+  name: 'Support',
+  version: '1.0.0',
+  notes,
 });
 /** An intake with a handoff and a document, so that addresses, identifiers, and user text appear together. */
 export const filledWorkbench = (): Workbench => ({

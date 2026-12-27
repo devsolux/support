@@ -8,10 +8,12 @@ import { canSendToAi, selectedAiModel } from './domain/editor';
 import { PROVIDER_NAMES, type AiAction, type AiRequest, type Note, type Settings } from './domain/types';
 import { textDirection } from './domain/language';
 import type { MenuCommand, Page, SettingsPane } from './domain/workbench';
+import type { About } from './domain/about';
 import { useFormat } from './composables/useFormat';
 import { useValidationMessages } from './composables/useValidationMessages';
 import { useWorkspace } from './composables/useWorkspace';
 import { useWorkbench } from './composables/useWorkbench';
+import AboutDialog from './components/AboutDialog.vue';
 import AppIcon from './components/AppIcon.vue';
 import BrandMark from './components/BrandMark.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
@@ -70,6 +72,10 @@ const includeAi = ref(true);
 const aiRequest = ref<AiRequest | null>(null);
 const copied = ref<'text' | 'ai' | null>(null);
 const palette = ref(false);
+// The running app, which stays the same until it is closed.
+const about = shallowRef<About | null>(null);
+const aboutOpen = ref(false);
+const aboutDialog = ref<InstanceType<typeof AboutDialog>>();
 const intakeSource = ref<string | null>(null);
 const now = ref(Date.now());
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -175,10 +181,25 @@ function keydown(event: KeyboardEvent) {
     if (!event.repeat) void newNote();
   }
 }
-// The menu bar offers the same commands. An open dialog has to be answered first, as with the keyboard.
+async function loadAbout() {
+  about.value ??= await invoke<About>('about');
+}
+async function openAbout() {
+  try {
+    await loadAbout();
+    aboutOpen.value = true;
+  } catch (error) {
+    w.fail(error);
+  }
+}
+// The menu bar and the tray offer these commands. An open dialog has to be answered first, as with the keyboard, and
+// About needs no open workspace.
 function menuCommand(command: MenuCommand) {
-  if (!ready.value || document.querySelector('dialog[open]')) return;
-  if (command === 'search') palette.value = true;
+  if (command === 'about' && aboutOpen.value) aboutDialog.value?.focus();
+  if (document.querySelector('dialog[open]')) return;
+  if (command === 'about') void openAbout();
+  else if (!ready.value) return;
+  else if (command === 'search') palette.value = true;
   else if (command === 'settings') void changePage('settings');
   else if (command === 'new-note') void newNote();
   else void importText();
@@ -186,13 +207,15 @@ function menuCommand(command: MenuCommand) {
 let stopMenu: (() => void) | undefined;
 let disposed = false;
 onMounted(() => {
-  if (desktop)
+  if (desktop) {
+    void loadAbout().catch(w.fail);
     void listen<MenuCommand>('support:menu', (event) => menuCommand(event.payload), w.fail)
       .then((stop) => {
         if (disposed) stop();
         else stopMenu = stop;
       })
       .catch(w.fail);
+  }
   darkPreference.addEventListener('change', updateSystemTheme);
   document.addEventListener('keydown', keydown);
   clockTimer = setInterval(() => {
@@ -617,7 +640,6 @@ async function refreshAll() {
             v-else
             ref="settingsPanel"
             v-model:pane="settingsPane"
-            :version="data.version"
             :settings="data.settings"
             :models="data.models"
             :credentials="data.credentials"
@@ -650,12 +672,15 @@ async function refreshAll() {
     <CommandPalette
       v-if="palette && data"
       :notes="data.notes"
+      :product-name="about?.name"
       @close="palette = false"
       @navigate="changePage"
       @select="selectNote"
       @create="newNote"
       @record="record"
+      @about="openAbout"
     />
+    <AboutDialog v-if="aboutOpen && about" ref="aboutDialog" :about="about" @close="aboutOpen = false" />
     <ConfirmDialog
       v-if="pendingNavigation"
       :title="t('unsavedChanges')"

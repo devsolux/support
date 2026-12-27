@@ -52,7 +52,7 @@ The proof is the Sigstore bundle, not the server: a wrong link in Studio can nev
    cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml
    ```
 
-   Give `CHANGELOG.md` a section `## [1.2.3] - <date of the release>` with what changed for the people who use Support. Entries below `[Unreleased]` move there. Commit. The message must not contain `[skip ci]` or a similar mark, because GitHub would then ignore the tag as well.
+   Give `CHANGELOG.md` a section `## [1.2.3] - <date of the release>` with what changed for the people who use Support. Entries below `[Unreleased]` move there. The build puts this section into the app, where **About Support** shows it, so the heading needs exactly this form. Commit. The message must not contain `[skip ci]` or a similar mark, because GitHub would then ignore the tag as well.
 
 2. Run `make release-check` on this commit. If it fails, fix the cause and start again.
 3. Run `make release-tag`. It refuses if a file is uncommitted or if the last `make release-check` did not pass for exactly this commit.

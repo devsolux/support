@@ -473,7 +473,7 @@
   "history_restored": "استُعيد من نسخة احتياطية مشفّرة. راجعه على هذا الجهاز.",
   "history_delivery_retry": "أُعيدت محاولة التسليم",
   "history_delivery_cancel": "أُلغيت الإحالة",
-  "menuAbout": "حول Support",
+  "about": "حول {name}",
   "menuSettings": "الإعدادات…",
   "menuServices": "الخدمات",
   "menuHide": "إخفاء Support",
@@ -496,5 +496,7 @@
   "general": "عام",
   "aiShort": "الذكاء الاصطناعي",
   "backup": "النسخ الاحتياطي",
-  "version": "الإصدار {version}"
+  "version": "الإصدار {version}",
+  "whatsNew": "ما الجديد",
+  "noReleaseNotes": "لا تتوفر ملاحظات لهذا الإصدار."
 }

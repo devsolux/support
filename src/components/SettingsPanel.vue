@@ -22,7 +22,6 @@ import ConfirmDialog from './ConfirmDialog.vue';
 // Every part stays mounted, so an unsaved edit survives a look at another one.
 const pane = defineModel<SettingsPane>('pane', { default: 'general' });
 const props = defineProps<{
-  version: string;
   settings: Settings;
   models: ModelInfo[];
   credentials: Record<AiProvider, CredentialStatus>;
@@ -283,7 +282,6 @@ async function removeKey() {
             /></label>
           </div>
         </fieldset>
-        <p class="help">{{ t('version', { version }) }}</p>
       </div>
       <div v-show="pane === 'dictation'" class="settings-pane" data-pane="dictation">
         <fieldset :disabled="busy" :aria-labelledby="`${id}-speech`">

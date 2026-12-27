@@ -1915,6 +1915,104 @@
     background: var(--surface-soft);
     overflow-wrap: anywhere;
   }
+  .about-dialog {
+    width: min(560px, calc(100vw - 40px));
+    max-height: calc(100dvh - 32px);
+    /* Scrolls only if not even the smallest panel fits, so that the close button can always be reached. */
+    overflow-y: auto;
+  }
+  .about-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  .about-dialog > * {
+    flex: none;
+  }
+  .about-product {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 4px 22px 16px;
+  }
+  .about-product strong {
+    font-size: var(--type-title);
+    line-height: 1.25;
+  }
+  .about-product p {
+    color: var(--muted);
+  }
+  .about-news {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 16px;
+    margin-inline: 22px;
+    padding-block: 14px 10px;
+    border-top: 1px solid var(--border);
+  }
+  .about-news time {
+    color: var(--muted);
+    font-size: var(--type-callout);
+    /* The line is as high with a date as without one. */
+    line-height: 1;
+  }
+  /* As high for one line as for a thousand. It gives way only in a window that is too low for the whole dialog. */
+  .about-dialog > .release-notes {
+    flex: 0 1 auto;
+    height: 450px;
+    min-height: 120px;
+    min-width: 0;
+    margin: 0 22px 22px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* The focus is here from the start, so the ring takes the place of the border. */
+    outline-offset: -1px;
+  }
+  .release-notes > div > * + * {
+    margin-top: 10px;
+  }
+  .release-notes :is(h4, h5, h6) {
+    margin-bottom: 0;
+    font-size: var(--type-body);
+    font-weight: 600;
+  }
+  .release-notes > div > * + :is(h2, h3, h4, h5, h6) {
+    margin-top: 18px;
+  }
+  .release-notes > div > :first-child {
+    margin-top: 0;
+  }
+  .release-notes :is(ul, ol) {
+    margin-bottom: 0;
+    padding-inline-start: 20px;
+  }
+  .release-notes li + li,
+  .release-notes li > * + * {
+    margin-top: 6px;
+  }
+  .release-notes li > :is(ul, ol):first-child {
+    margin-top: 0;
+  }
+  .release-notes pre {
+    margin-bottom: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-soft);
+    white-space: pre-wrap;
+  }
+  .release-notes hr {
+    width: 100%;
+    margin-bottom: 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
   .command-dialog {
     width: min(580px, calc(100vw - 40px));
     margin-top: 13vh;

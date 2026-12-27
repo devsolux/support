@@ -1,6 +1,7 @@
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 compile_error!("Support supports Windows, macOS, and Linux desktop targets.");
 
+mod about;
 mod ai_service;
 mod audio;
 mod backup;
@@ -37,22 +38,32 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+/// Menu items with this prefix are commands of the page, which receives the rest of the identifier.
+const MENU_COMMAND: &str = "menu:";
+
+/// Windows and Linux have no menu bar, so the tray offers About as well.
+fn about_item(app: &tauri::AppHandle, locale: &str) -> tauri::Result<MenuItem<tauri::Wry>> {
+    let title = native_locale::text(locale, "about").replace("{name}", &app.package_info().name);
+    MenuItem::with_id(
+        app,
+        format!("{MENU_COMMAND}about"),
+        title,
+        true,
+        None::<&str>,
+    )
+}
+
 fn tray_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let labels = ["trayOpen", "trayRecord", "quit"].map(|key| native_locale::text(locale, key));
     let show = MenuItem::with_id(app, "show", labels[0].as_str(), true, None::<&str>)?;
     let record = MenuItem::with_id(app, "record", labels[1].as_str(), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", labels[2].as_str(), true, None::<&str>)?;
-    Menu::with_items(app, &[&show, &record, &quit])
+    Menu::with_items(app, &[&show, &record, &about_item(app, locale)?, &quit])
 }
-
-/// Menu items with this prefix are commands of the page, which receives the rest of the identifier.
-const MENU_COMMAND: &str = "menu:";
 
 #[cfg(target_os = "macos")]
 fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
-    use tauri::menu::{
-        AboutMetadata, HELP_SUBMENU_ID, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID,
-    };
+    use tauri::menu::{HELP_SUBMENU_ID, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
 
     let label = |key: &str| native_locale::text(locale, key);
     // The predefined macOS Quit item calls NSApplication.terminate directly,
@@ -69,13 +80,6 @@ fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
             shortcut,
         )
     };
-    let about = AboutMetadata {
-        name: Some(app.package_info().name.clone()),
-        version: Some(app.package_info().version.to_string()),
-        copyright: app.config().bundle.copyright.clone(),
-        authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
-        ..Default::default()
-    };
     // The same menus as Menu::default, which has English titles only.
     Menu::with_items(
         app,
@@ -83,10 +87,10 @@ fn main_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<Menu<tauri::
             &Submenu::with_id_and_items(
                 app,
                 "support-app",
-                "Support",
+                &app.package_info().name,
                 true,
                 &[
-                    &PredefinedMenuItem::about(app, Some(&label("menuAbout")), Some(about))?,
+                    &about_item(app, locale)?,
                     &PredefinedMenuItem::separator(app)?,
                     &command("settings", "menuSettings", Some("CmdOrCtrl+,"))?,
                     &PredefinedMenuItem::separator(app)?,
@@ -307,6 +311,7 @@ pub fn run() {
             telephony_commands::phone_remove,
             telephony_commands::phone_import_preview,
             telephony_commands::phone_import_commit,
+            about::about,
             commands::bootstrap,
             commands::system_language,
             commands::save_settings,

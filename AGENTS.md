@@ -69,6 +69,7 @@ src/
 src-tauri/src/
   lib.rs               Runtime wiring, plugins, macOS menu, tray, quit routing, command registry
   core.rs              AppCore shared state and store access
+  about.rs, about/     About dialog. build.rs shares about/ to select the notes of the release
   commands.rs          Notes, settings, models, provider keys, recording, AI
   workbench_commands.rs, workbench.rs, handoff.rs, knowledge.rs   Intakes, routing, SMTP outbox, knowledge
   telephony/, telephony_commands.rs                               SIP trunks, numbers, signaling checks
@@ -124,6 +125,12 @@ Interface names differ from code names: **Intakes** are `ticket`, **Handoffs** a
 - The saved language is a preference: `auto` or a locale. `native_locale::language` is the only rule that turns it into a language, and an automatically found language is never saved as a choice.
 - Arabic is laid out from right to left. Use logical CSS properties, `useFormat` for dates and numbers, `dir="ltr"` or `<bdi>` for addresses and identifiers, and `dir="auto"` for text by the user.
 - Fonts and icons are local. Nothing loads from a CDN.
+
+**About and release notes**
+
+- `CHANGELOG.md` is the only source of release notes. `build.rs` reads it, selects the entry of the version that is built, and puts only that entry into the app. No Git data, no hosting API, and no network request takes part.
+- An entry starts with `## [X.Y.Z] - YYYY-MM-DD`. A missing, repeated, malformed, or empty entry shows "No release notes available for this version.", never the notes of another version.
+- About takes the product name and the version from the running app. Its notes panel is 450 pixels high for every release. Settings shows neither the version nor release notes.
 
 **CI and releases**
 

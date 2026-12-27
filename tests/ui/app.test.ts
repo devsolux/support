@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n';
 import App from '../../src/App.vue';
 import en from '../../src/locales/en.json';
 import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
-import { note, settings, workspace } from '../fixtures/workspace';
+import { about, note, settings, workspace } from '../fixtures/workspace';
 
 type Handler = (event: { payload: unknown }) => void;
 const ipc = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), handlers: new Map<string, unknown>() }));
@@ -18,6 +18,7 @@ const send = (event: string, payload: unknown) => (ipc.handlers.get(event) as Ha
 const calls = (name: string) => ipc.invoke.mock.calls.filter(([command]) => command === name);
 beforeEach(() => {
   replies = {
+    about: () => about(),
     bootstrap: () => ({
       ...workspace(),
       models: [speechModel],
@@ -144,6 +145,53 @@ test('the menu bar runs the commands of the page, and an open dialog comes first
   send('support:menu', 'erase-everything');
   await flushPromises();
   expect(app.find('.error-banner').exists()).toBe(true);
+});
+test('About opens once from the menu, even while the workspace is locked, and shows the notes as text', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  replies.bootstrap = rejectWith('vault_locked');
+  replies.about = () => {
+    const value = about();
+    value.notes!.blocks.push(
+      { type: 'paragraph', content: [{ type: 'text', text: '<img src=x onerror=alert(1)>' }, { type: 'break' }] },
+      { type: 'quote', blocks: [{ type: 'code', text: 'first\n  second' }] },
+      { type: 'rule' },
+    );
+    return value;
+  };
+  const app = await openApp();
+  document.body.append(app.element.parentElement ?? app.element);
+  send('support:menu', 'about');
+  await flushPromises();
+  send('support:menu', 'about');
+  await flushPromises();
+  expect(app.findAll('dialog')).toHaveLength(1);
+  const dialog = app.find('.about-dialog');
+  expect(dialog.find('h2').text()).toBe('About Support');
+  expect(dialog.text().match(/1\.0\.0/g)).toHaveLength(1);
+  expect(dialog.find('time').text()).toBe('January 1, 2026');
+  expect(dialog.find('.release-notes h4').text()).toBe('Added');
+  expect(dialog.find('.release-notes li').text()).toBe('A synthetic change.');
+  expect(dialog.find('.release-notes img').exists()).toBe(false);
+  expect(dialog.find('.release-notes').text()).toContain('<img src=x onerror=alert(1)>');
+  expect(dialog.find('.release-notes blockquote pre').text()).toBe('first\n  second');
+  // The notes are asked for once, and nothing else is.
+  expect(calls('about')).toHaveLength(1);
+  await dialog.trigger('cancel');
+  await flushPromises();
+  expect(app.find('dialog').exists()).toBe(false);
+  send('support:menu', 'about');
+  await flushPromises();
+  expect(app.findAll('.about-dialog')).toHaveLength(1);
+});
+test('notes with a part that the page does not know are rejected', async () => {
+  replies.about = () => ({ ...about(), notes: { ...about().notes, blocks: [{ type: 'html', text: '<b>x</b>' }] } });
+  const app = await openApp();
+  expect(app.find('.error-banner').text()).toContain('invalid_payload');
 });
 test('discarding pending audio is not reported as a failure, and a lost microphone is', async () => {
   const app = await openApp();

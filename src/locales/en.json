@@ -473,7 +473,7 @@
   "history_restored": "Restored from an encrypted backup. Review it on this device.",
   "history_delivery_retry": "Submission retried",
   "history_delivery_cancel": "Handoff cancelled",
-  "menuAbout": "About Support",
+  "about": "About {name}",
   "menuSettings": "Settings…",
   "menuServices": "Services",
   "menuHide": "Hide Support",
@@ -496,5 +496,7 @@
   "general": "General",
   "aiShort": "AI",
   "backup": "Backup",
-  "version": "Version {version}"
+  "version": "Version {version}",
+  "whatsNew": "What’s New",
+  "noReleaseNotes": "No release notes available for this version."
 }

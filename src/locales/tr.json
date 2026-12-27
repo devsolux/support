@@ -473,7 +473,7 @@
   "history_restored": "Şifreli bir yedekten geri yüklendi. Bu cihazda incele.",
   "history_delivery_retry": "İletim yeniden denendi",
   "history_delivery_cancel": "Aktarım iptal edildi",
-  "menuAbout": "Support Hakkında",
+  "about": "{name} Hakkında",
   "menuSettings": "Ayarlar…",
   "menuServices": "Servisler",
   "menuHide": "Support’u Gizle",
@@ -496,5 +496,7 @@
   "general": "Genel",
   "aiShort": "Yapay zekâ",
   "backup": "Yedekleme",
-  "version": "Sürüm {version}"
+  "version": "Sürüm {version}",
+  "whatsNew": "Yenilikler",
+  "noReleaseNotes": "Bu sürüm için sürüm notu bulunmuyor."
 }

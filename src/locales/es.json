@@ -473,7 +473,7 @@
   "history_restored": "Restaurada desde una copia de seguridad cifrada. Revísala en este dispositivo.",
   "history_delivery_retry": "Envío reintentado",
   "history_delivery_cancel": "Derivación cancelada",
-  "menuAbout": "Acerca de Support",
+  "about": "Acerca de {name}",
   "menuSettings": "Ajustes…",
   "menuServices": "Servicios",
   "menuHide": "Ocultar Support",
@@ -496,5 +496,7 @@
   "general": "General",
   "aiShort": "IA",
   "backup": "Copias",
-  "version": "Versión {version}"
+  "version": "Versión {version}",
+  "whatsNew": "Novedades",
+  "noReleaseNotes": "No hay notas de lanzamiento para esta versión."
 }
