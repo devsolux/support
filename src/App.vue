@@ -157,6 +157,22 @@ const errorMessage = computed(() => {
     return t('errorReview');
   return t('errorGeneral');
 });
+// The button of an action is disabled while it runs, which takes the keyboard focus from it.
+let trigger: HTMLElement | null = null;
+watch(
+  pending,
+  (active) => {
+    if (active) trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  },
+  { flush: 'sync' },
+);
+watch(
+  pending,
+  (active) => {
+    if (!active && document.activeElement === document.body && trigger?.isConnected) trigger.focus();
+  },
+  { flush: 'post' },
+);
 function updateSystemTheme(event: MediaQueryListEvent) {
   systemDark.value = event.matches;
 }
@@ -364,40 +380,40 @@ async function copy(kind: 'text' | 'ai') {
     w.fail(error);
   }
 }
-async function openDialog(kind: 'delete' | 'export', id = draft.value.id) {
-  await w.perform(async () => {
-    await w.flush();
-    dialogNoteId.value = id;
-    dialog.value = kind;
+// A dialog opens and closes only after its action has ended and the page is drawn again. Before that the buttons are
+// disabled, so neither the dialog nor the button that opened it could take the keyboard focus.
+async function completed(operation: () => Promise<unknown>) {
+  const done = await w.perform(async () => {
+    await operation();
+    return true;
   });
+  await nextTick();
+  return !!done;
+}
+async function openDialog(kind: 'delete' | 'export', id = draft.value.id) {
+  if (!(await completed(w.flush))) return;
+  dialogNoteId.value = id;
+  dialog.value = kind;
 }
 async function confirmDelete() {
-  await w.perform(async () => {
-    await w.removeNote(dialogNoteId.value);
-    dialog.value = null;
-  });
+  if (await completed(() => w.removeNote(dialogNoteId.value))) dialog.value = null;
 }
 async function confirmExport() {
-  await w.perform(async () => {
-    await invoke('export_note', { id: dialogNoteId.value, includeAi: includeAi.value });
-    dialog.value = null;
-  });
+  const request = { id: dialogNoteId.value, includeAi: includeAi.value };
+  if (await completed(() => invoke('export_note', request))) dialog.value = null;
 }
 async function openAi(action: AiAction, language: string) {
-  await w.perform(async () => {
-    await w.flush();
-    if (!data.value) return;
-    aiRequest.value = {
-      provider: data.value.settings.ai.provider,
-      model: selectedAiModel(data.value.settings),
-      note_id: draft.value.id,
-      revision: draft.value.baseRevision,
-      action,
-      target_language: language,
-      consent: true,
-    };
-    dialog.value = 'ai';
-  });
+  if (!(await completed(w.flush)) || !data.value) return;
+  aiRequest.value = {
+    provider: data.value.settings.ai.provider,
+    model: selectedAiModel(data.value.settings),
+    note_id: draft.value.id,
+    revision: draft.value.baseRevision,
+    action,
+    target_language: language,
+    consent: true,
+  };
+  dialog.value = 'ai';
 }
 async function confirmAi() {
   const request = aiRequest.value;

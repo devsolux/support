@@ -340,6 +340,56 @@ const expectLanguage = async (page: Page, language: string) => {
   await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
 };
 
+test('an action gives the keyboard focus to its dialog and back to its button', async ({ page }) => {
+  await mockDesktop(page);
+  await page.goto('/');
+  await navButton(page, en.dictation).click();
+  // Every step takes long enough for the page to be drawn with the button disabled.
+  await page.evaluate(() => {
+    const native = (window as unknown as { __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => Promise<unknown> } })
+      .__TAURI_INTERNALS__;
+    const invoke = native.invoke;
+    native.invoke = async (...args) => {
+      const command = args[0] as string;
+      if (['save_note', 'export_note', 'set_note_flags'].includes(command))
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      if (command === 'export_note') return true;
+      if (command === 'set_note_flags') return ((await invoke('bootstrap')) as { notes: unknown[] }).notes[0];
+      return invoke(...args);
+    };
+  });
+  const toolbar = page.locator('.document-toolbar');
+  for (const [label, title] of [
+    [en.delete, en.deleteTitle],
+    [en.export, en.exportTitle],
+  ] as const) {
+    const button = toolbar.getByRole('button', { name: label, exact: true });
+    await page.getByLabel(en.transcript).fill(`Unsaved text for ${label}`);
+    await button.press('Enter');
+    await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+    await expect(page.getByRole('button', { name: en.cancel, exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(button).toBeFocused();
+  }
+  const exportButton = toolbar.getByRole('button', { name: en.export, exact: true });
+  await exportButton.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: en.export, exact: true }).press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(exportButton).toBeFocused();
+  const pin = toolbar.getByRole('button', { name: en.pin, exact: true });
+  await pin.press('Enter');
+  await expect(pin).toBeDisabled();
+  await expect(pin).toBeEnabled();
+  await expect(pin).toBeFocused();
+  // What the user focuses meanwhile keeps the focus.
+  await page.getByLabel(en.transcript).fill('Unsaved text once more');
+  await toolbar.getByRole('button', { name: en.delete, exact: true }).press('Enter');
+  await page.getByLabel(en.title, { exact: true }).focus();
+  await page.getByRole('dialog').getByRole('button', { name: en.cancel, exact: true }).press('Enter');
+  await expect(page.getByLabel(en.title, { exact: true })).toBeFocused();
+});
+
 test('the language can be chosen with the keyboard, survives a restart, and returns to Automatic', async ({ page }) => {
   const computer = await mockDesktop(page, 'auto');
   computer.system = 'de';
