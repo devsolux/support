@@ -1,5 +1,5 @@
 use crate::{
-    commands::{blocking, check_window},
+    commands::{blocking, check_window, write_export},
     core::AppCore,
     domain::{MAX_NOTES, MAX_TEXT_BYTES, Note, UI_LOCALES, now_ms, validate_text},
     error::{AppError, AppResult},
@@ -16,7 +16,7 @@ use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{Read, Write},
+    io::Read,
     sync::{Arc, atomic::Ordering},
 };
 use tauri::{Emitter, Manager, State, WebviewWindow};
@@ -382,18 +382,8 @@ pub async fn export_backup(
         let path = file
             .into_path()
             .map_err(|_| AppError::new("export_failed", "Select a local destination."))?;
-        let parent = path
-            .parent()
-            .ok_or_else(|| AppError::new("export_failed", "Select a local destination."))?;
-        // Temporary files contain ciphertext only, never the serialized plaintext workspace.
-        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(AppError::storage)?;
-        file.write_all(&bytes).map_err(AppError::storage)?;
-        file.as_file().sync_all().map_err(AppError::storage)?;
-        file.persist(&path).map_err(AppError::storage)?;
-        #[cfg(unix)]
-        std::fs::File::open(parent)
-            .and_then(|directory| directory.sync_all())
-            .map_err(AppError::storage)?;
+        // Ciphertext only, so the temporary file next to it never holds the plaintext workspace.
+        write_export(&path, &bytes)?;
         Ok(true)
     })
     .await

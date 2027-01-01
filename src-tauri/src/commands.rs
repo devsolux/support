@@ -6,7 +6,9 @@ use crate::{
 };
 use serde::Deserialize;
 use std::{
+    io::{self, Write},
     mem::DropGuard,
+    path::Path,
     sync::{Arc, atomic::Ordering},
 };
 use tauri::{Emitter, Manager, State, WebviewWindow};
@@ -29,6 +31,29 @@ pub(crate) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(operation)
         .await
         .map_err(AppError::internal)?
+}
+
+/// Replaces the chosen file only after the complete content is durable.
+pub(crate) fn write_export(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    let write = || -> io::Result<()> {
+        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        file.write_all(bytes)?;
+        flushed(file.as_file().sync_all())?;
+        file.persist(path).map_err(|error| error.error)?;
+        #[cfg(unix)]
+        flushed(std::fs::File::open(parent)?.sync_all())?;
+        Ok(())
+    };
+    write().map_err(|_| AppError::new("export_failed", "The file could not be written."))
+}
+
+// A network share can accept a file and still refuse the flush down to the drive that macOS asks for.
+fn flushed(result: io::Result<()>) -> io::Result<()> {
+    result.or_else(|error| match error.kind() {
+        io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput => Ok(()),
+        _ => Err(error),
+    })
 }
 
 fn publish_note(app: &tauri::AppHandle, note: &Note) {
@@ -203,18 +228,7 @@ pub async fn export_note(
         if note.warning.is_some() {
             text.push_str("\n\nNote: this transcript has an unresolved recording warning.\n");
         }
-        // Replace a chosen file only after the complete text is durable, as backups do.
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-            let mut file = tempfile::NamedTempFile::new_in(parent)?;
-            file.write_all(text.as_bytes())?;
-            file.as_file().sync_all()?;
-            file.persist(&path).map_err(|error| error.error)?;
-            Ok(())
-        };
-        write()
-            .map_err(|_| AppError::new("export_failed", "The text file could not be written."))?;
+        write_export(&path, text.as_bytes())?;
         Ok(true)
     })
     .await
@@ -512,4 +526,37 @@ pub fn finish_close(
     core.telephony.shutdown();
     window.app_handle().exit(0);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_export_replaces_the_chosen_file_and_reports_a_failure() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("note.txt");
+        std::fs::write(&path, "An earlier export").unwrap();
+        write_export(&path, b"Synthetic text").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"Synthetic text");
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        let missing = folder.path().join("missing").join("note.txt");
+        assert_eq!(
+            write_export(&missing, b"Synthetic text").unwrap_err().code,
+            "export_failed"
+        );
+    }
+    #[test]
+    fn a_share_without_a_full_flush_accepts_an_export_and_a_full_disk_does_not() {
+        for kind in [io::ErrorKind::Unsupported, io::ErrorKind::InvalidInput] {
+            assert!(flushed(Err(kind.into())).is_ok());
+        }
+        // The codes with which smbfs refuses F_FULLFSYNC.
+        #[cfg(target_os = "macos")]
+        for code in [45, 102] {
+            assert!(flushed(Err(io::Error::from_raw_os_error(code))).is_ok());
+        }
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::PermissionDenied] {
+            assert!(flushed(Err(kind.into())).is_err());
+        }
+    }
 }
