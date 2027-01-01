@@ -97,7 +97,7 @@
   "loading": "Abriendo tu espacio local…",
   "errorTitle": "Esta operación necesita tu atención.",
   "errorGeneral": "No se pudo completar la operación. Tus notas guardadas no se eliminaron.",
-  "errorVault": "Desbloquea el almacén de credenciales y reintenta. Support no utilizará almacenamiento alternativo sin cifrar.",
+  "errorVault": "Desbloquea el almacén de credenciales y reintenta. Si no funciona, sal de Support y vuelve a abrirlo. Support no utilizará almacenamiento alternativo sin cifrar.",
   "errorBusy": "Finaliza o cancela la operación activa antes de continuar.",
   "errorModel": "Importa y selecciona un modelo de voz local compatible en Ajustes.",
   "errorConflict": "La nota guardada cambió. Tu borrador sigue aquí. Cópialo antes de descartar los cambios o reabrir la nota.",

@@ -97,7 +97,7 @@
   "loading": "Ouverture de votre espace local…",
   "errorTitle": "Cette opération nécessite votre attention.",
   "errorGeneral": "L’opération n’a pas abouti. Vos notes enregistrées n’ont pas été supprimées.",
-  "errorVault": "Déverrouillez le gestionnaire de clés du système et réessayez. Support n’utilise pas de stockage de secours non chiffré.",
+  "errorVault": "Déverrouillez le gestionnaire de clés du système et réessayez. Si cela ne suffit pas, quittez puis rouvrez Support. Support n’utilise pas de stockage de secours non chiffré.",
   "errorBusy": "Terminez ou annulez l’opération active avant de continuer.",
   "errorModel": "Importez et sélectionnez un modèle vocal local compatible dans les paramètres.",
   "errorConflict": "La note enregistrée a changé. Votre brouillon est conservé. Copiez-le avant d’abandonner les modifications ou de rouvrir la note.",

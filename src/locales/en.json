@@ -97,7 +97,7 @@
   "loading": "Opening your local workspace…",
   "errorTitle": "This operation needs your attention.",
   "errorGeneral": "The operation could not be completed. Your saved notes have not been removed.",
-  "errorVault": "Unlock your operating system’s credential store and retry. Support will not use unencrypted fallback storage.",
+  "errorVault": "Unlock your operating system’s credential store and retry. If that does not help, quit and reopen Support. Support will not use unencrypted fallback storage.",
   "errorBusy": "Finish or cancel the active operation before continuing.",
   "errorModel": "Import and select a compatible local speech model in Settings.",
   "errorConflict": "The saved note changed. Your draft is still here. Copy it before discarding changes or reopening the note.",

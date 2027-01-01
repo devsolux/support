@@ -97,7 +97,7 @@
   "loading": "Lokaler Arbeitsbereich wird geöffnet…",
   "errorTitle": "Diese Aktion benötigt deine Aufmerksamkeit.",
   "errorGeneral": "Die Aktion konnte nicht abgeschlossen werden. Gespeicherte Notizen wurden nicht entfernt.",
-  "errorVault": "Entsperre den Schlüsselspeicher des Betriebssystems und versuche es erneut. Support verwendet keinen unverschlüsselten Ersatzspeicher.",
+  "errorVault": "Entsperre den Schlüsselspeicher des Betriebssystems und versuche es erneut. Hilft das nicht, beende Support und öffne es wieder. Support verwendet keinen unverschlüsselten Ersatzspeicher.",
   "errorBusy": "Beende die laufende Aktion oder brich sie ab, bevor du fortfährst.",
   "errorModel": "Importiere und wähle ein kompatibles lokales Sprachmodell in den Einstellungen.",
   "errorConflict": "Die gespeicherte Notiz wurde geändert. Dein Entwurf bleibt erhalten. Kopiere ihn, bevor du Änderungen verwirfst oder die Notiz neu öffnest.",

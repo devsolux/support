@@ -97,7 +97,7 @@
   "loading": "Yerel çalışma alanın açılıyor…",
   "errorTitle": "Bu işlem ilgini gerektiriyor.",
   "errorGeneral": "İşlem tamamlanamadı. Kaydedilmiş notların silinmedi.",
-  "errorVault": "İşletim sisteminin kimlik bilgisi deposunu açıp yeniden dene. Support şifrelenmemiş alternatif depolama kullanmaz.",
+  "errorVault": "İşletim sisteminin kimlik bilgisi deposunu açıp yeniden dene. İşe yaramazsa Support’den çıkıp yeniden aç. Support şifrelenmemiş alternatif depolama kullanmaz.",
   "errorBusy": "Devam etmeden önce etkin işlemi tamamla veya iptal et.",
   "errorModel": "Ayarlar’dan uyumlu bir yerel konuşma modeli içe aktar ve seç.",
   "errorConflict": "Kaydedilen not değişti. Taslağın burada duruyor. Değişiklikleri silmeden veya notu yeniden açmadan önce kopyala.",
