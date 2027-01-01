@@ -356,6 +356,12 @@ pub fn run() {
                 let _ = app.emit_to("main", "support:close-requested", true);
             }
         }
+        // Also reached without a request, when the system ends the app.
+        tauri::RunEvent::Exit => {
+            let core = app.state::<Arc<AppCore>>();
+            core.quitting.store(true, Ordering::Release);
+            telephony::finish(&core);
+        }
         // A click in the Dock, or opening the app again, while the closed window keeps it running.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => show_main(app),

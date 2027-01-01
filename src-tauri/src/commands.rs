@@ -523,7 +523,8 @@ pub fn finish_close(
         ));
     }
     core.quitting.store(true, Ordering::Release);
-    core.telephony.shutdown();
+    // The end of the run loop can wait a moment for a telephony provider.
+    let _ = window.hide();
     window.app_handle().exit(0);
     Ok(())
 }

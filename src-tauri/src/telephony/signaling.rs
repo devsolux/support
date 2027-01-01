@@ -12,15 +12,22 @@ use rsipstack::{
 use std::{
     io::ErrorKind,
     net::SocketAddr,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::{
     net::{TcpSocket, TcpStream},
+    runtime::Handle,
     sync::{Mutex as AsyncMutex, Notify},
 };
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroize;
+
+/// Long enough for a repeated request on a slow line, and short enough to wait for when the app quits.
+pub const SIGN_OFF_LIMIT: Duration = Duration::from_secs(2);
 
 struct Binding {
     renew: Instant,
@@ -37,14 +44,20 @@ impl Binding {
 }
 pub struct Session {
     pub config: TrunkConfig,
+    /// Ends the transport. `ending` is its child and ends the session for the app, which comes first when the provider
+    /// still has to be told.
     pub token: CancellationToken,
+    ending: CancellationToken,
+    runtime: Handle,
+    // The provider may hold a binding. A lost answer counts too, because the request can have arrived.
+    claimed: AtomicBool,
     registration: AsyncMutex<Option<Registration>>,
     contact: sip::typed::Contact,
     // The connection of a TCP or TLS registration. rsipstack cancels it once either side has closed it.
     flow: Option<CancellationToken>,
     health: Mutex<Option<Binding>>,
     diagnostic: Arc<Notify>,
-    pub saved: std::sync::atomic::AtomicBool,
+    pub saved: AtomicBool,
 }
 impl Drop for Session {
     fn drop(&mut self) {
@@ -142,11 +155,10 @@ async fn connect_from(
 }
 
 impl Session {
-    pub async fn open(
-        config: TrunkConfig,
-        password: Option<&str>,
-        token: CancellationToken,
-    ) -> AppResult<Arc<Self>> {
+    pub async fn open(config: TrunkConfig, password: Option<&str>) -> AppResult<Arc<Self>> {
+        let token = CancellationToken::new();
+        // Closes what is already open when the attempt fails or is given up.
+        let unfinished = token.clone().drop_guard();
         let mut tl = TransportLayer::new(token.child_token());
         let ips = config.trusted_ips.clone();
         tl.set_whitelist(move |ip| {
@@ -157,13 +169,24 @@ impl Session {
         let mut flow = None;
         let mut direct_listener = None;
         if config.transport == Transport::Udp {
-            let udp = UdpConnection::create_connection(
-                config.bind,
-                Some(config.advertised),
-                Some(token.child_token()),
-            )
-            .await
-            .map_err(|_| error("sip_bind"))?;
+            let mut attempts = 0;
+            let udp = loop {
+                let bound = UdpConnection::create_connection(
+                    config.bind,
+                    Some(config.advertised),
+                    Some(token.child_token()),
+                )
+                .await;
+                match bound {
+                    Ok(udp) => break udp,
+                    // The tasks of a session that has just ended need a moment to release the port.
+                    Err(_) if attempts < 10 => {
+                        attempts += 1;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    Err(_) => return Err(error("sip_bind")),
+                }
+            };
             tl.add_transport(udp.into());
         } else if config.mode == DeliveryMode::Direct {
             direct_listener = Some(
@@ -305,12 +328,15 @@ impl Session {
         let session = Arc::new(Self {
             config,
             token: token.clone(),
+            ending: token.child_token(),
+            runtime: Handle::current(),
+            claimed: AtomicBool::new(false),
             registration: AsyncMutex::new(registration),
             contact,
             flow,
             health: Mutex::new(None),
             diagnostic: Arc::new(Notify::new()),
-            saved: std::sync::atomic::AtomicBool::new(false),
+            saved: AtomicBool::new(false),
         });
         let mut incoming = endpoint
             .incoming_transactions()
@@ -336,7 +362,7 @@ impl Session {
                     tx = incoming.recv() => {
                         let Some(mut tx) = tx else { break; };
                         let Some(s) = weak.upgrade() else { break; };
-                        let diagnostic = !s.saved.load(std::sync::atomic::Ordering::Acquire) && s.config.mode == DeliveryMode::Direct;
+                        let diagnostic = !s.saved.load(Ordering::Acquire) && s.config.mode == DeliveryMode::Direct;
                         let called = tx.original.uri.auth.as_ref().map(|a| a.user.as_str());
                         if diagnostic && tx.original.method == sip::Method::Invite && called == Some(s.config.diagnostic_number.as_str()) {
                             s.diagnostic.notify_one();
@@ -389,7 +415,20 @@ impl Session {
         tokio::spawn(async move {
             endpoint.serve().await;
         });
+        unfinished.disarm();
         Ok(session)
+    }
+    fn registrar(&self) -> AppResult<sip::Uri> {
+        sip::Uri::try_from(
+            format!(
+                "sip:{}:{};transport={}",
+                self.config.registrar,
+                self.config.port,
+                self.config.transport.sip()
+            )
+            .as_str(),
+        )
+        .map_err(|_| error("sip_invalid_config"))
     }
     pub async fn check(&self) -> AppResult<()> {
         if self.config.mode == DeliveryMode::Direct {
@@ -402,21 +441,45 @@ impl Session {
         }
         let mut guard = self.registration.lock().await;
         let reg = guard.as_mut().ok_or_else(|| error("sip_internal"))?;
-        let uri = sip::Uri::try_from(
-            format!(
-                "sip:{}:{};transport={}",
-                self.config.registrar,
-                self.config.port,
-                self.config.transport.sip()
-            )
-            .as_str(),
-        )
-        .map_err(|_| error("sip_invalid_config"))?;
+        let uri = self.registrar()?;
+        let claimed = self.claimed.swap(true, Ordering::SeqCst);
         let response = tokio::select! {
-            _ = self.token.cancelled() => return Err(error("sip_cancelled")),
+            // First, so that nothing is sent once the session has ended.
+            biased;
+            _ = self.ending.cancelled() => return Err(error("sip_cancelled")),
             response = reg.register(uri, Some(self.config.renewal_seconds)) => response.map_err(|_| error("sip_protocol"))?,
         };
+        if !matches!(
+            response.status_code,
+            StatusCode::OK | StatusCode::RequestTimeout
+        ) {
+            self.claimed.store(claimed, Ordering::SeqCst);
+        }
         self.bound(positive_binding(&response, &self.contact)?)
+    }
+    /// Ends the session at once for the app, and its transport as soon as the provider knows. Otherwise the provider
+    /// would send calls here until the binding expires.
+    pub fn sign_off(self: Arc<Self>) {
+        self.ending.cancel();
+        if !self.claimed.load(Ordering::SeqCst) || self.flow_closed() {
+            self.token.cancel();
+            return;
+        }
+        let runtime = self.runtime.clone();
+        runtime.spawn(async move {
+            let _ = tokio::time::timeout(SIGN_OFF_LIMIT, self.unregister()).await;
+            self.token.cancel();
+        });
+    }
+    async fn unregister(&self) -> AppResult<()> {
+        // A check that is still running gives up its lock because the session is ending.
+        let mut guard = self.registration.lock().await;
+        let reg = guard.as_mut().ok_or_else(|| error("sip_internal"))?;
+        // Zero seconds end only the binding of our own Contact, not those of other devices.
+        reg.register(self.registrar()?, Some(0))
+            .await
+            .map_err(|_| error("sip_protocol"))?;
+        Ok(())
     }
     fn bound(&self, seconds: u32) -> AppResult<()> {
         *self.health.lock().map_err(|_| error("sip_internal"))? = Some(Binding::new(seconds));
@@ -426,7 +489,7 @@ impl Session {
         self.flow.as_ref().is_some_and(|flow| flow.is_cancelled())
     }
     fn holds(&self, until: fn(&Binding) -> Instant) -> bool {
-        !self.token.is_cancelled()
+        !self.ending.is_cancelled()
             && !self.flow_closed()
             && self
                 .health

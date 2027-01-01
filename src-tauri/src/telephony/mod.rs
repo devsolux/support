@@ -54,10 +54,24 @@ struct Draft {
     snapshot: CheckSnapshot,
     session: Option<Arc<signaling::Session>>,
 }
+impl Draft {
+    fn end(&mut self, phase: CheckPhase, leaving: &mut Vec<CancellationToken>) {
+        self.token.cancel();
+        self.secret = None;
+        self.snapshot.receipt = None;
+        self.snapshot.phase = phase;
+        if let Some(session) = self.session.take() {
+            leave(leaving, session);
+        }
+    }
+}
+/// Every session belongs to one draft or to `active`. Whoever takes it out there ends it.
 #[derive(Default)]
 struct State {
     drafts: HashMap<String, Draft>,
     active: HashMap<String, Arc<signaling::Session>>,
+    /// Sessions that have ended and may still be telling their provider.
+    leaving: Vec<CancellationToken>,
     last_check: Option<Instant>,
 }
 #[derive(Default)]
@@ -91,8 +105,7 @@ pub struct Snapshot {
     pub checks: Vec<CheckSnapshot>,
 }
 
-// Only these phases own a pending check. A Saved draft's token is the parent of a live
-// runtime session, and finished drafts keep their result codes until they age out.
+// Only these phases own a pending check. Finished drafts keep their result codes until they age out.
 fn in_progress(phase: &CheckPhase) -> bool {
     matches!(
         phase,
@@ -100,15 +113,17 @@ fn in_progress(phase: &CheckPhase) -> bool {
     )
 }
 
+fn leave(leaving: &mut Vec<CancellationToken>, session: Arc<signaling::Session>) {
+    leaving.retain(|transport| !transport.is_cancelled());
+    leaving.push(session.token.clone());
+    session.sign_off();
+}
+
 impl Supervisor {
     fn invalidate_pending(state: &mut State, except: Option<&str>) {
         for (id, other) in state.drafts.iter_mut() {
             if Some(id.as_str()) != except && in_progress(&other.snapshot.phase) {
-                other.token.cancel();
-                other.secret = None;
-                other.session = None;
-                other.snapshot.receipt = None;
-                other.snapshot.phase = CheckPhase::Expired;
+                other.end(CheckPhase::Expired, &mut state.leaving);
             }
         }
     }
@@ -116,16 +131,13 @@ impl Supervisor {
         let now = Instant::now();
         for draft in state.drafts.values_mut() {
             // A binding or a flow can end before the receipt does.
-            let lapsed = draft
-                .session
-                .as_ref()
-                .is_some_and(|session| !session.signaling_healthy());
+            let lapsed = draft.snapshot.phase != CheckPhase::Checking
+                && draft
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| !session.signaling_healthy());
             if (now >= draft.deadline || lapsed) && in_progress(&draft.snapshot.phase) {
-                draft.token.cancel();
-                draft.secret = None;
-                draft.session = None;
-                draft.snapshot.phase = CheckPhase::Expired;
-                draft.snapshot.receipt = None;
+                draft.end(CheckPhase::Expired, &mut state.leaving);
             }
         }
         state
@@ -169,15 +181,13 @@ impl Supervisor {
     }
     pub fn cancel(&self, request_id: &str) -> AppResult<()> {
         let mut state = self.state.lock().map_err(AppError::internal)?;
-        if let Some(draft) = state.drafts.get_mut(request_id) {
-            if draft.snapshot.phase == CheckPhase::Saved {
-                return Ok(());
-            }
-            draft.token.cancel();
-            draft.session = None;
-            draft.secret = None;
-            draft.snapshot.phase = CheckPhase::Cancelled;
-            draft.snapshot.receipt = None;
+        let State {
+            drafts, leaving, ..
+        } = &mut *state;
+        if let Some(draft) = drafts.get_mut(request_id)
+            && draft.snapshot.phase != CheckPhase::Saved
+        {
+            draft.end(CheckPhase::Cancelled, leaving);
         }
         Ok(())
     }
@@ -185,22 +195,53 @@ impl Supervisor {
     fn suspend(&self) {
         if let Ok(mut state) = self.state.lock() {
             Self::invalidate_pending(&mut state, None);
-            for session in state.active.values() {
+            // The worker opens these again at once, and the new registration replaces the old one.
+            for (_, session) in state.active.drain() {
                 session.token.cancel();
             }
-            state.active.clear();
         }
     }
     pub fn shutdown(&self) {
-        self.suspend();
         if let Ok(mut state) = self.state.lock() {
-            // A saved draft holds the parent token of its session.
-            for d in state.drafts.values() {
-                d.token.cancel();
+            Self::invalidate_pending(&mut state, None);
+            let State {
+                drafts,
+                active,
+                leaving,
+                ..
+            } = &mut *state;
+            for (_, session) in active.drain() {
+                leave(leaving, session);
             }
-            state.drafts.clear();
+            drafts.clear();
         }
     }
+    /// Waits for the sessions that have ended, each of which takes `SIGN_OFF_LIMIT` at most. A new one has to wait
+    /// because a late sign-off would end its binding, and because it can use the same port.
+    async fn departed(&self) {
+        let leaving = self
+            .state
+            .lock()
+            .map(|state| state.leaving.clone())
+            .unwrap_or_default();
+        for transport in leaving {
+            transport.cancelled().await;
+        }
+    }
+}
+
+/// The last step before the process ends. It tells the providers, and waits only briefly for them.
+pub fn finish(core: &Arc<AppCore>) {
+    let core = core.clone();
+    tauri::async_runtime::block_on(async move {
+        let _ = tokio::time::timeout(signaling::SIGN_OFF_LIMIT, async {
+            let ending = core.clone();
+            // A save holds the state while it waits for the credential store.
+            let _ = tokio::task::spawn_blocking(move || ending.telephony.shutdown()).await;
+            core.telephony.departed().await;
+        })
+        .await;
+    });
 }
 
 pub async fn start_check(core: Arc<AppCore>, request: CheckRequest) -> AppResult<CheckSnapshot> {
@@ -311,41 +352,48 @@ pub async fn start_check(core: Arc<AppCore>, request: CheckRequest) -> AppResult
     drop(_operation);
     tokio::spawn(async move {
         let work = async {
-            let session = signaling::Session::open(
-                config,
-                secret.as_deref().map(String::as_str),
-                token.child_token(),
-            )
-            .await?;
-            session.check().await?;
-            Ok::<_, AppError>(session)
+            core.telephony.departed().await;
+            let session =
+                signaling::Session::open(config, secret.as_deref().map(String::as_str)).await?;
+            // The draft owns the session before the first request, so ending it at any time reaches the provider.
+            core.telephony
+                .state
+                .lock()
+                .map_err(AppError::internal)?
+                .drafts
+                .get_mut(&request.request_id)
+                .filter(|draft| draft.snapshot.phase == CheckPhase::Checking)
+                .ok_or_else(|| error("sip_cancelled"))?
+                .session = Some(session.clone());
+            session.check().await
         };
         let result = tokio::select! {
             _ = token.cancelled() => Err(error("sip_cancelled")),
             result = tokio::time::timeout(CHECK_TTL, work) => result.unwrap_or_else(|_| Err(error("sip_timeout"))),
         };
-        if let Ok(mut state) = core.telephony.state.lock()
-            && let Some(draft) = state.drafts.get_mut(&request.request_id)
-        {
+        let Ok(mut state) = core.telephony.state.lock() else {
+            return;
+        };
+        let State {
+            drafts, leaving, ..
+        } = &mut *state;
+        if let Some(draft) = drafts.get_mut(&request.request_id) {
             if draft.snapshot.phase != CheckPhase::Checking || token.is_cancelled() {
                 return;
             }
             draft.snapshot.duration_ms =
                 draft.created.elapsed().as_millis().min(u64::MAX as u128) as u64;
             match result {
-                Ok(session) if Instant::now() < draft.deadline => {
-                    draft.session = Some(session);
+                Ok(()) if Instant::now() < draft.deadline => {
                     // The time to save starts with the result, which a diagnostic call can bring late.
                     draft.deadline = Instant::now() + CHECK_TTL;
                     draft.snapshot.phase = CheckPhase::Checked;
                     draft.snapshot.receipt = Some(uuid::Uuid::new_v4().to_string());
                 }
                 result => {
-                    draft.snapshot.phase = CheckPhase::Failed;
                     draft.snapshot.code =
                         Some(result.err().map_or("sip_expired", |e| e.code).into());
-                    draft.secret = None;
-                    token.cancel();
+                    draft.end(CheckPhase::Failed, leaving);
                 }
             }
         }
@@ -409,7 +457,8 @@ pub fn commit(
 ) -> AppResult<CommitResult> {
     let _operation = core.operations.lock().map_err(AppError::internal)?;
     let mut state = core.telephony.state.lock().map_err(AppError::internal)?;
-    Supervisor::expire(&mut state);
+    let state = &mut *state;
+    Supervisor::expire(state);
     let settings = core.with_store(|s| s.telephony())?;
     // Idempotency is scoped to the opaque receipt too, including after a lost IPC response.
     let draft = state
@@ -466,8 +515,10 @@ pub fn commit(
             draft.session = None;
             if enabled {
                 state.active.insert(id, session);
+            } else {
+                leave(&mut state.leaving, session);
             }
-            Supervisor::invalidate_pending(&mut state, Some(request_id));
+            Supervisor::invalidate_pending(state, Some(request_id));
             Ok(result)
         }
         Err(e) => {
@@ -584,7 +635,7 @@ pub fn disable_or_remove(
         Ok(())
     })?;
     if let Some(session) = state.active.remove(id) {
-        session.token.cancel();
+        leave(&mut state.leaving, session);
     }
     // Other saved connections keep their runtime sessions; only pending checks are stale.
     Supervisor::invalidate_pending(&mut state, None);
@@ -619,8 +670,8 @@ pub fn start_worker(core: Arc<AppCore>) {
     });
 }
 
-/// One round: renews the registrations that are due and opens the saved connections that have no session. `retry` holds
-/// the earliest time of the next attempt to open one.
+/// One round: opens the saved connections that have no session, and registers those and the ones that are due. `retry`
+/// holds the earliest time of the next attempt to open one.
 async fn supervise(
     core: &Arc<AppCore>,
     retry: &mut HashMap<String, Instant>,
@@ -641,75 +692,79 @@ async fn supervise(
             .lock()
             .ok()
             .and_then(|s| s.active.get(id).cloned());
-        if let Some(session) = active {
-            if trunk.config.mode == DeliveryMode::Registration
-                && session.renewal_due()
-                && !answers(session.check()).await
-            {
-                session.token.cancel();
-                if let Ok(mut state) = core.telephony.state.lock()
-                    && state
-                        .active
-                        .get(id)
-                        .is_some_and(|current| Arc::ptr_eq(current, &session))
-                {
-                    state.active.remove(id);
-                }
-                retry.insert(id.clone(), Instant::now() + RETRY_DELAY);
+        let session = if let Some(session) = active {
+            session
+        } else {
+            if retry.get(id).is_some_and(|t| Instant::now() < *t) {
+                continue;
             }
-            continue;
-        }
-        if retry.get(id).is_some_and(|t| Instant::now() < *t) {
-            continue;
-        }
-        retry.insert(id.clone(), Instant::now() + RETRY_DELAY);
-        // Startup only restores previously checked snapshots; it never creates a receipt.
-        if trunk.checked_at <= 0 || trunk.config.clone().normalized().is_err() {
-            continue;
-        }
-        // Another connection can take seconds to answer, and this one can be disabled or changed meanwhile.
-        let wanted = || {
-            core.with_store(|s| {
-                Ok(s.telephony()?
-                    .trunks
-                    .iter()
-                    .any(|t| t.config == trunk.config))
-            })
-            .unwrap_or(false)
-        };
-        if !wanted() {
-            continue;
-        }
-        let Ok(secret) = trunk.secret_ref.as_deref().map(&read_secret).transpose() else {
-            continue;
-        };
-        let token = CancellationToken::new();
-        let opened = tokio::time::timeout(
-            ATTEMPT_LIMIT,
-            signaling::Session::open(
-                trunk.config.clone(),
-                secret.as_deref().map(String::as_str),
-                token.clone(),
-            ),
-        )
-        .await;
-        let Ok(Ok(session)) = opened else {
-            token.cancel();
-            continue;
+            retry.insert(id.clone(), Instant::now() + RETRY_DELAY);
+            let Some(session) = restore(core, trunk, &read_secret).await else {
+                continue;
+            };
+            session
         };
         if trunk.config.mode == DeliveryMode::Registration
-            && !(wanted() && answers(session.check()).await)
+            && session.renewal_due()
+            && !answers(session.check()).await
         {
-            token.cancel();
-            continue;
-        }
-        session.saved.store(true, Ordering::Release);
-        if let Ok(mut state) = core.telephony.state.lock()
-            && wanted()
-        {
-            state.active.insert(id.clone(), session);
+            if let Ok(mut state) = core.telephony.state.lock()
+                && state
+                    .active
+                    .get(id)
+                    .is_some_and(|current| Arc::ptr_eq(current, &session))
+            {
+                state.active.remove(id);
+                leave(&mut state.leaving, session);
+            }
+            retry.insert(id.clone(), Instant::now() + RETRY_DELAY);
         }
     }
+}
+
+/// Opens a connection that was checked before it was saved. It never creates a receipt.
+async fn restore(
+    core: &Arc<AppCore>,
+    trunk: &SavedTrunk,
+    read_secret: impl Fn(&str) -> AppResult<Zeroizing<String>>,
+) -> Option<Arc<signaling::Session>> {
+    if trunk.checked_at <= 0 || trunk.config.clone().normalized().is_err() {
+        return None;
+    }
+    // Another connection can take seconds to answer, and this one can be disabled or changed meanwhile.
+    let wanted = || {
+        !core.quitting.load(Ordering::Acquire)
+            && core
+                .with_store(|s| {
+                    Ok(s.telephony()?
+                        .trunks
+                        .iter()
+                        .any(|t| t.config == trunk.config))
+                })
+                .unwrap_or(false)
+    };
+    core.telephony.departed().await;
+    if !wanted() {
+        return None;
+    }
+    let secret = trunk
+        .secret_ref
+        .as_deref()
+        .map(read_secret)
+        .transpose()
+        .ok()?;
+    let open =
+        signaling::Session::open(trunk.config.clone(), secret.as_deref().map(String::as_str));
+    let session = tokio::time::timeout(ATTEMPT_LIMIT, open).await.ok()?.ok()?;
+    session.saved.store(true, Ordering::Release);
+    let mut state = core.telephony.state.lock().ok()?;
+    if !wanted() {
+        return None;
+    }
+    state
+        .active
+        .insert(trunk.config.id.clone(), session.clone());
+    Some(session)
 }
 
 async fn answers(check: impl Future<Output = AppResult<()>>) -> bool {

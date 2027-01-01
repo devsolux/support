@@ -83,7 +83,7 @@ Run blocking work through `blocking(...)`, and never hold a `std::sync::Mutex` g
 
 ## Lifecycle, tray, and menus
 
-- Closing the window emits `support:close-requested`, and the frontend decides. `finish_close` is the only way out, so drafts and active jobs get a chance to resolve.
+- Closing the window emits `support:close-requested`, and the frontend decides. `finish_close` is the only way out, so drafts and active jobs get a chance to resolve. `RunEvent::Exit` comes last, also when the system ends the app without asking, and `telephony::finish` signs off at the SIP providers there. Work in that place has to be bounded, because the main thread waits for it.
 - macOS's predefined Quit item would skip `ExitRequested`. `main_menu` in `lib.rs` replaces it with a custom item for that reason, so keep that path when editing menus. Items with the prefix `menu:` are commands of the page: they emit `support:menu`, and `MENU_COMMANDS` in `src/domain/workbench.ts` lists them. `menu:about` is also in the tray, because Windows and Linux have no menu bar. A handler for menu events gets the events of every menu, so one item needs only one handler.
 - Tray and menu labels come from `native_locale::text`, which compiles in `src/locales/*.json`. Take the language from `AppCore::language`, never from `settings.ui_locale`, which can be `auto`. `update_tray_language` runs after a locale change and when the window gets the focus.
 - macOS shows the microphone request and file dialogs in the languages of `CFBundleLocalizations` in `Info.plist`. A new language also needs `macos/<language>.lproj/InfoPlist.strings` and its entry in `bundle.macOS.files`.

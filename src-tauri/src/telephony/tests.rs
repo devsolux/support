@@ -25,6 +25,19 @@ struct Peer {
     token: CancellationToken,
     port: u16,
     requests: Arc<AtomicUsize>,
+    /// The seconds that each accepted registration asked for. Zero is a sign-off.
+    terms: Arc<Mutex<Vec<u32>>>,
+}
+impl Peer {
+    async fn signed_off(&self) {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while self.terms.lock().unwrap().last() != Some(&0) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("The provider has to learn that the binding ended");
+    }
 }
 impl Drop for Peer {
     fn drop(&mut self) {
@@ -53,6 +66,8 @@ async fn peer(expiry: u32, wrong_contact: bool) -> Peer {
     let mut incoming = endpoint.incoming_transactions().unwrap();
     let count = Arc::new(AtomicUsize::new(0));
     let requests = count.clone();
+    let terms = Arc::new(Mutex::new(Vec::new()));
+    let accepted = terms.clone();
     let cancel = token.clone();
     tokio::spawn(async move {
         loop {
@@ -70,6 +85,7 @@ async fn peer(expiry: u32, wrong_contact: bool) -> Peer {
                     let valid = rsipstack::dialog::authenticate::verify_digest(&sip::typed::Authorization::parse(auth.value()).unwrap(), "synthetic-password", &sip::Method::Register, auth.value());
                     if !valid { tx.reply(StatusCode::Forbidden).await.unwrap(); continue; }
                     assert_eq!(tx.original.from_header().unwrap().typed().unwrap().uri.auth.unwrap().user, "separate-identity");
+                    accepted.lock().unwrap().push(tx.original.expires_header().unwrap().value().parse().unwrap());
                     let contact = if wrong_contact { "<sip:unrelated@127.0.0.1:5099>".into() } else { tx.original.contact_header().unwrap().value().to_string() };
                     tx.reply_with(StatusCode::OK, vec![sip::headers::Contact::new(format!("{contact};expires={expiry}")).into()], None).await.unwrap();
                 }
@@ -83,6 +99,7 @@ async fn peer(expiry: u32, wrong_contact: bool) -> Peer {
         token,
         port,
         requests,
+        terms,
     }
 }
 /// rsipstack always writes Content-Length, so showing how the client handles a peer that omits
@@ -99,14 +116,18 @@ async fn tcp_registrar(framed: bool, replies: usize) -> u16 {
     });
     port
 }
-async fn answer_registrations(mut stream: tokio::net::TcpStream, framed: bool, replies: usize) {
+async fn answer_registrations(
+    mut stream: tokio::net::TcpStream,
+    framed: bool,
+    replies: usize,
+) -> usize {
     let mut pending = Vec::new();
     let mut chunk = [0; 2048];
     let mut sent = 0;
     while sent < replies {
         let read = stream.read(&mut chunk).await.unwrap_or(0);
         if read == 0 {
-            return;
+            break;
         }
         pending.extend_from_slice(&chunk[..read]);
         let Some(end) = pending.windows(4).position(|w| w == b"\r\n\r\n") else {
@@ -136,6 +157,7 @@ async fn answer_registrations(mut stream: tokio::net::TcpStream, framed: bool, r
         stream.write_all(reply.as_bytes()).await.unwrap();
         sent += 1;
     }
+    sent
 }
 fn config(port: u16) -> TrunkConfig {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -305,8 +327,8 @@ async fn disable_and_shutdown_cancel_transport_while_a_worker_still_owns_the_ses
                     .enabled
             );
         }
-        assert!(session.token.is_cancelled());
         assert!(!session.signaling_healthy());
+        peer.signed_off().await;
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
                 if std::net::UdpSocket::bind(session.config.bind).is_ok() {
@@ -809,8 +831,7 @@ async fn tcp_session(port: u16) -> AppResult<(TrunkConfig, Arc<signaling::Sessio
     Ok((config, session))
 }
 async fn registered(config: TrunkConfig) -> AppResult<Arc<signaling::Session>> {
-    let token = CancellationToken::new();
-    let session = signaling::Session::open(config, Some("synthetic-password"), token).await?;
+    let session = signaling::Session::open(config, Some("synthetic-password")).await?;
     session.check().await?;
     Ok(session)
 }
@@ -948,4 +969,90 @@ fn a_registrar_that_never_answers_is_a_timeout_and_not_a_rejection() {
     };
     assert_eq!(answer(StatusCode::RequestTimeout), "sip_timeout");
     assert_eq!(answer(StatusCode::ServiceUnavailable), "sip_rejected");
+}
+#[tokio::test]
+async fn a_check_that_is_not_saved_signs_off_and_can_be_repeated_at_once() {
+    let peer = peer(60, false).await;
+    let core = AppCore::test_core();
+    let config = config(peer.port);
+    for _ in 0..3 {
+        core.telephony.state.lock().unwrap().last_check = None;
+        let started = start_check(core.clone(), request(config.clone()))
+            .await
+            .unwrap();
+        let check = completed(&core, &started.request_id).await;
+        assert!(check.phase == CheckPhase::Checked, "{:?}", check.code);
+        core.telephony.cancel(&started.request_id).unwrap();
+    }
+    peer.signed_off().await;
+    // A sign-off that arrived after the next registration would have ended that one.
+    assert_eq!(*peer.terms.lock().unwrap(), [60, 0, 60, 0, 60, 0]);
+}
+#[tokio::test]
+async fn a_check_canceled_before_its_answer_signs_off_too() {
+    let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let core = AppCore::test_core();
+    let port = silent.local_addr().unwrap().port();
+    let first = config(port);
+    let mut second = first.clone();
+    second.bind = config(port).bind;
+    let started = start_check(core.clone(), request(first)).await.unwrap();
+    // Waits for a request that is a sign-off, or for one that is not.
+    let receive = async |sign_off: bool| {
+        let mut buffer = [0; 4096];
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let size = silent.recv(&mut buffer).await.unwrap();
+                let text = String::from_utf8_lossy(&buffer[..size]);
+                let term = text.lines().find_map(|l| l.strip_prefix("Expires: "));
+                if term.is_some_and(|term| (term == "0") == sign_off) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("The request has to arrive");
+    };
+    receive(false).await;
+    let began = Instant::now();
+    core.telephony.cancel(&started.request_id).unwrap();
+    receive(true).await;
+    // The next registration waits for the sign-off, which would end it otherwise, but not for longer than its limit.
+    core.telephony.state.lock().unwrap().last_check = None;
+    start_check(core.clone(), request(second)).await.unwrap();
+    receive(false).await;
+    let waited = began.elapsed();
+    assert!(waited >= Duration::from_millis(1900) && waited < Duration::from_secs(3));
+    core.telephony.shutdown();
+}
+#[tokio::test]
+async fn a_tcp_session_signs_off_before_it_closes_its_connection() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let registrar = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        answer_registrations(stream, true, 2).await
+    });
+    let (_, session) = tcp_session(port).await.unwrap();
+    session.sign_off();
+    let answered = tokio::time::timeout(Duration::from_secs(2), registrar);
+    assert_eq!(answered.await.unwrap().unwrap(), 2);
+}
+#[test]
+fn quitting_signs_off_every_connection_before_it_returns() {
+    // As in the app, where the main thread waits and the sessions run elsewhere.
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let core = AppCore::test_core();
+    let peer = runtime.block_on(async {
+        let peer = peer(60, false).await;
+        let started = start_check(core.clone(), request(config(peer.port)))
+            .await
+            .unwrap();
+        let check = completed(&core, &started.request_id).await;
+        let receipt = check.receipt.unwrap();
+        commit(&core, &check.request_id, &receipt, &MemoryVault::default()).unwrap();
+        peer
+    });
+    finish(&core);
+    assert_eq!(*peer.terms.lock().unwrap(), [60, 0]);
 }
