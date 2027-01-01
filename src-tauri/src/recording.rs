@@ -202,8 +202,7 @@ impl Recorder {
             }
             let final_note = worker_core.with_store(|store| {
                 let mut note = store.note(&note_for_worker.id)?;
-                // A failed start (microphone, model) must not leave blank notes behind.
-                if created_here && error.is_some() && note.text.is_empty() && note.ai_text.is_empty() {
+                if created_here && note.text.is_empty() && note.ai_text.is_empty() && !keeps_blank_note(captured, error.as_ref()) {
                     store.delete_note(&note.id)?;
                     return Ok(None);
                 }
@@ -213,7 +212,7 @@ impl Recorder {
             });
             match final_note {
                 Ok(Some(note)) => {
-                    if error.is_none() && settings.auto_copy && !note.text.is_empty()
+                    if captured && error.is_none() && settings.auto_copy && !note.text.is_empty()
                         && worker_app.clipboard().write_text(&note.text).is_err() {
                             error = Some(AppError::new("clipboard", "The text was saved, but it could not be copied to the clipboard."));
                         }
@@ -264,6 +263,11 @@ impl Recorder {
         }
         Ok(snapshot)
     }
+}
+
+// A start that failed or was stopped before the microphone opened must not leave a blank note behind.
+fn keeps_blank_note(captured: bool, error: Option<&AppError>) -> bool {
+    captured && error.is_none()
 }
 
 // A session that never opened the microphone lost no speech, so it must not mark the note.
@@ -582,6 +586,15 @@ mod tests {
             Some("microphone")
         );
         assert_eq!(closing_warning(true, None, prior()), prior());
+    }
+    #[test]
+    fn only_a_completed_recording_keeps_a_blank_note() {
+        let error = AppError::new("microphone", "Synthetic failure.");
+        assert!(keeps_blank_note(true, None));
+        // Stopped while the speech model was still loading.
+        assert!(!keeps_blank_note(false, None));
+        assert!(!keeps_blank_note(false, Some(&error)));
+        assert!(!keeps_blank_note(true, Some(&error)));
     }
     #[test]
     fn full_queue_returns_explicit_backpressure() {
