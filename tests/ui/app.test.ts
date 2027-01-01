@@ -210,6 +210,7 @@ test('discarding pending audio is not reported as a failure, and a lost micropho
 test.each([
   ['history_full', en.errorCapacity],
   ['workspace_limit', en.errorCapacity],
+  ['backup_limit', en.errorCapacity],
   ['invalid_document', en.errorDocument],
   ['export_failed', en.errorExport],
   ['smtp_test_failed', en.errorRouting],

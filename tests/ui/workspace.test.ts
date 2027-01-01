@@ -6,6 +6,7 @@ import { useWorkspace } from '../../src/composables/useWorkspace';
 import TicketsView from '../../src/views/TicketsView.vue';
 import SettingsPanel from '../../src/components/SettingsPanel.vue';
 import ConnectionsPanel from '../../src/components/ConnectionsPanel.vue';
+import BackupPanel from '../../src/components/BackupPanel.vue';
 import ConfirmDialog from '../../src/components/ConfirmDialog.vue';
 import EditorView from '../../src/views/EditorView.vue';
 import { makeDraft } from '../../src/domain/editor';
@@ -421,4 +422,16 @@ test('a busy confirmation stays open when the WebView closes it on a second Esca
   await wrapper.trigger('close');
   expect(dialog.open).toBe(true);
   expect(wrapper.emitted('cancel')).toBeUndefined();
+});
+test('a canceled backup does not repeat the notice of an earlier one', async () => {
+  const wrapper = mount(BackupPanel, { global: { plugins: [i18n()] } });
+  wrappers.push(wrapper);
+  for (const created of [true, false]) {
+    await wrapper.find('.backup-option button').trigger('click');
+    for (const field of wrapper.findAll('dialog input')) await field.setValue('synthetic-passphrase');
+    ipc.invoke.mockResolvedValueOnce(created);
+    await wrapper.find('.dialog-actions .primary').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.success-notice').exists()).toBe(created);
+  }
 });

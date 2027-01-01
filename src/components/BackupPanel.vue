@@ -30,6 +30,7 @@ async function apply() {
   password.value = '';
   repeat.value = '';
   busy.value = true;
+  notice.value = '';
   try {
     const result = await invoke<boolean | number | null>(action === 'export' ? 'export_backup' : 'restore_backup', {
       password: passphrase,

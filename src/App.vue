@@ -132,7 +132,7 @@ const errorMessage = computed(() => {
   if (['microphone', 'audio_format'].includes(code)) return t('errorMicrophone');
   if (['text_limit', 'ai_output_limit', 'recording_limit', 'audio_backpressure', 'audio_overflow'].includes(code))
     return t('errorLimit');
-  if (['history_full', 'workspace_limit'].includes(code)) return t('errorCapacity');
+  if (['history_full', 'workspace_limit', 'backup_limit'].includes(code)) return t('errorCapacity');
   if (code === 'invalid_document') return t('errorDocument');
   if (code === 'export_failed') return t('errorExport');
   if (
@@ -149,7 +149,7 @@ const errorMessage = computed(() => {
     ].includes(code)
   )
     return t('errorRouting');
-  if (['invalid_backup', 'backup_password', 'backup_failed', 'backup_unlock_failed', 'backup_limit'].includes(code))
+  if (['invalid_backup', 'backup_password', 'backup_failed', 'backup_unlock_failed'].includes(code))
     return t('errorBackup');
   if (['invalid_evidence', 'invalid_report', 'review_required', 'handoff_pending'].includes(code))
     return t('errorReview');
