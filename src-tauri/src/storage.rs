@@ -282,9 +282,9 @@ impl Store {
         validate_text(&note.ai_text, crate::domain::MAX_AI_OUTPUT_BYTES)?;
         validate_text(&note.title, 200)?;
         note.updated_at = now_ms();
-        note.revision = expected_revision
-            .checked_add(1)
-            .ok_or_else(|| AppError::new("conflict", "The note revision is invalid."))?;
+        // The page cannot read a larger number, and one such note would keep the whole workspace closed.
+        note.revision = crate::workbench::next_revision(expected_revision)
+            .map_err(|_| AppError::new("conflict", "The note revision is invalid."))?;
         let payload = self.seal(
             &note.id,
             &serde_json::to_vec(&note).map_err(AppError::internal)?,
@@ -549,6 +549,24 @@ mod tests {
         let db = store();
         let n = db.create_note().unwrap();
         assert_eq!(db.note(&n.id).unwrap(), n);
+    }
+    #[test]
+    fn a_note_revision_stays_readable_for_the_page() {
+        const LAST: i64 = 9_007_199_254_740_991;
+        let db = store();
+        let note = Note {
+            id: uuid::Uuid::new_v4().to_string(),
+            revision: LAST - 1,
+            ..store().create_note().unwrap()
+        };
+        assert!(db.import_note(&note).unwrap());
+        let last = db.update_note(note, LAST - 1).unwrap();
+        assert_eq!(last.revision, LAST);
+        assert_eq!(
+            db.update_note(last.clone(), LAST).unwrap_err().code,
+            "conflict"
+        );
+        assert_eq!(db.note(&last.id).unwrap().revision, LAST);
     }
     #[test]
     fn stale_writes_are_rejected() {
