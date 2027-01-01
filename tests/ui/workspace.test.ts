@@ -365,6 +365,25 @@ test('an edit that is undone while its save is under way stays undone', async ()
   expect(state.draft.value.text).toBe(original);
   expect(state.data.value!.notes[0]!.text).toBe(original);
 });
+test('a refresh during a recording keeps the note that is open', async () => {
+  const state = await openWorkspace();
+  const recording = {
+    ...workspace().recording,
+    revision: 1,
+    phase: 'recording',
+    session_id: 'session',
+    note_id: 'dictated',
+  };
+  eventHandler('support:recording')({ payload: recording });
+  eventHandler('support:note')({ payload: note('dictated', 1) });
+  await flushPromises();
+  expect(state.draft.value.id).toBe('dictated');
+  await state.selectNote('synthetic-note');
+  ipc.invoke.mockResolvedValueOnce({ ...workspace(), notes: [note(), note('dictated', 1)], recording });
+  await state.refresh();
+  await flushPromises();
+  expect(state.draft.value.id).toBe('synthetic-note');
+});
 test('typing into a full title never removes its end', async () => {
   const full = `${'ж'.repeat(99)}я`;
   const wrapper = mount(EditorView, {

@@ -150,14 +150,15 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
     const received = await invoke<Bootstrap>('bootstrap');
     if (disposed || generation !== refreshGeneration) return;
     const snapshot = events.reconcile(received, requestedAt);
+    const session = data.value?.recording.session_id;
     data.value = snapshot;
     const existing = snapshot.notes.find((note) => note.id === draft.value.id);
     if (existing && !dirty.value) draft.value = makeDraft(existing);
     else if (!draft.value.id) draft.value = makeDraft(snapshot.notes[0]);
-    if (snapshot.recording.phase !== 'idle') {
+    // Only a recording that is new here opens its note; during one, another note may be open.
+    if (snapshot.recording.phase !== 'idle' && snapshot.recording.session_id !== session)
       followNote = snapshot.recording.note_id;
-      void followRecording();
-    }
+    void followRecording();
   }
   async function initialize() {
     loading.value = true;
