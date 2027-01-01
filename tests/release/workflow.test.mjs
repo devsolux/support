@@ -125,7 +125,8 @@ test('a bundle that SoluxHub could not read stops the release', (t) => {
   }
 });
 
-// Keeps the releases in a file and answers like the commands of gh that the step uses.
+// Keeps the releases in a file and answers like the commands of gh that the step uses. LATE is the number of lists that
+// still miss a new draft and still show a deleted one.
 const gh = `#!${process.execPath}
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
@@ -137,12 +138,13 @@ const store = process.env.HOME + '/releases.json';
 const releases = JSON.parse(readFileSync(store, 'utf8'));
 const save = () => writeFileSync(store, JSON.stringify(releases));
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const late = Number(process.env.LATE);
 const answer = (value) => process.stdout.write(spawnSync('jq', ['-r', option('--jq')], { input: JSON.stringify(value), encoding: 'utf8' }).stdout);
 if (args[0] === 'release') {
   const tag = args[2];
-  if (args[1] === 'create') releases.push({ id: 100 + releases.length, tag_name: tag, draft: args.includes('--draft'), prerelease: false, assets: [] });
+  if (args[1] === 'create') releases.push({ id: 100 + releases.length, tag_name: tag, draft: args.includes('--draft'), prerelease: false, assets: [], missing: late });
   else {
-    const draft = releases.find((entry) => entry.tag_name === tag && entry.draft);
+    const draft = releases.find((entry) => entry.tag_name === tag && entry.draft && !('gone' in entry));
     for (const path of args.slice(3).filter((value) => value.startsWith('files/'))) {
       const data = readFileSync(path);
       draft.assets.push({ name: basename(path), size: data.length, digest: 'sha256:' + createHash('sha256').update(data).digest('hex') });
@@ -157,13 +159,18 @@ if (args[0] === 'release') {
   const path = args.find((value) => value.startsWith('repos/')).replace(/\\?.*/, '');
   const id = Number(path.split('/')[4]);
   const at = releases.findIndex((entry) => entry.id === id);
-  if (option('--method') === 'DELETE') { releases.splice(at, 1); save(); }
+  if (option('--method') === 'DELETE') { releases[at].gone = late; save(); }
   else if (option('--method') === 'PATCH') { releases[at].draft = false; releases[at].latest = args.includes('make_latest=true'); save(); }
-  else answer(path.endsWith('/assets') ? releases[at].assets : releases);
+  else if (path.endsWith('/assets')) answer(releases[at].assets);
+  else {
+    answer(releases.filter((entry) => !entry.missing && entry.gone !== 0));
+    for (const entry of releases) { if (entry.missing) entry.missing -= 1; if (entry.gone) entry.gone -= 1; }
+    save();
+  }
 }
 `;
 
-function publish(t, { before = [], mode = '' } = {}) {
+function publish(t, { before = [], mode = '', late = 0 } = {}) {
   const path = folder(t);
   const files = fill(join(path, 'files'));
   collect(files);
@@ -172,10 +179,18 @@ function publish(t, { before = [], mode = '' } = {}) {
   writeFileSync(join(path, 'notes/notes.md'), 'Notes');
   const store = join(path, 'releases.json');
   writeFileSync(store, JSON.stringify(before));
-  const tools = standIns(path, { gh });
-  const env = { ...tools.env, MODE: mode, TAG, GH_TOKEN: 'token', GITHUB_REPOSITORY: 'devsolux/support' };
+  const tools = standIns(path, { gh, sleep: '' });
+  const env = {
+    ...tools.env,
+    MODE: mode,
+    LATE: String(late),
+    TAG,
+    GH_TOKEN: 'token',
+    GITHUB_REPOSITORY: 'devsolux/support',
+  };
   const result = bash(PUBLISH, path, env);
-  return { ...result, calls: tools.calls(), releases: JSON.parse(readFileSync(store, 'utf8')) };
+  const releases = JSON.parse(readFileSync(store, 'utf8')).filter((entry) => !('gone' in entry));
+  return { ...result, calls: tools.calls(), releases };
 }
 const release = (id, tag, draft) => ({ id, tag_name: tag, draft, prerelease: false, assets: [] });
 
@@ -195,8 +210,28 @@ test('a leftover draft is replaced, and other releases stay', (t) => {
   assert.equal(status, 0, text);
   assert.deepEqual(
     releases.map(({ id }) => id),
-    [2, 3, 102],
+    [2, 3, 103],
   );
+});
+
+test('the step waits until GitHub lists the new draft and no longer the deleted one', (t) => {
+  for (const before of [[], [release(1, TAG, true)]]) {
+    const { status, text, calls, releases } = publish(t, { before, late: 3 });
+    assert.equal(status, 0, text);
+    assert.deepEqual(calls.match(/^sleep \d+$/gm), ['sleep 1', 'sleep 2', 'sleep 4']);
+    assert.equal(releases.length, 1);
+    assert.deepEqual([releases[0].draft, releases[0].assets.length], [false, names.length * 2]);
+  }
+});
+
+test('a draft that GitHub never lists is neither filled nor published', (t) => {
+  for (const before of [[], [release(1, TAG, true)]]) {
+    const { status, text, calls, releases } = publish(t, { before, late: 99 });
+    assert.equal(status, 1);
+    assert.match(text, /::error::Exactly one draft/);
+    assert.doesNotMatch(calls, /release upload|--method PATCH/);
+    assert.deepEqual([releases.length, releases[0].draft, releases[0].assets.length], [1, true, 0]);
+  }
 });
 
 test('a published release is never changed', (t) => {

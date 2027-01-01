@@ -446,12 +446,19 @@ jobs:
               awk -F '\t' -v tag="$TAG" '$2 == tag { print $1 }'
           }
           if [ -n "$(of_tag false)" ]; then stop "$TAG is already published. Use the next higher version."; fi
-          for draft in $(of_tag true); do gh api --method DELETE "$releases/$draft"; done
+          old=$(of_tag true)
+          for draft in $old; do gh api --method DELETE "$releases/$draft"; done
 
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Support $version" \
             --notes-file notes/notes.md
-          id=$(of_tag true)
-          if ! [[ "$id" =~ ^[0-9]+$ ]]; then stop "Exactly one draft of $TAG was expected."; fi
+          # GitHub lists a new draft only after a second or more, and may still list a deleted one.
+          for pause in 1 2 4 8 15 30 0; do
+            id=$(of_tag true)
+            if [[ "$id" =~ ^[0-9]+$ ]] && ! grep -qxF "$id" <<< "$old"; then break; fi
+            id=""
+            sleep "$pause"
+          done
+          if [ -z "$id" ]; then stop "Exactly one draft of $TAG was expected."; fi
           gh release upload "$TAG" files/* --repo "$GITHUB_REPOSITORY" ||
             stop "An upload failed. The draft stays a draft. Start this job again."
 
