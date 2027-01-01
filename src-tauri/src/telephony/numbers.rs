@@ -3,7 +3,7 @@ use crate::{
     domain::{SPEECH_LANGUAGES, UI_LOCALES},
     error::AppResult,
 };
-use phonenumber::{Mode, metadata::DATABASE};
+use phonenumber::{Metadata, Mode, country, metadata::DATABASE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -47,13 +47,85 @@ pub fn normalize(input: &str, region: Option<&str>) -> AppResult<String> {
                 return Err(error("phone_region"));
             }
             value
-                .parse::<phonenumber::country::Id>()
+                .parse::<country::Id>()
                 .map_err(|_| error("phone_region"))
         })
         .transpose()?;
     if !input.starts_with('+') && region.is_none() {
         return Err(error("phone_region"));
     }
+    complete(input, region)
+}
+
+/// The numbering plan decides which digits belong to the number. The parser of the crate removes leading digits that
+/// equal the calling code or a trunk prefix even where they are part of it, as in the Italian mobile number 392 123 4567,
+/// and it applies the trunk prefix of the region to numbers of other countries.
+fn complete(input: &str, region: Option<country::Id>) -> AppResult<String> {
+    let digits: String = input.chars().filter(char::is_ascii_digit).collect();
+    let international = input.starts_with('+');
+    let (plans, national) = if international {
+        (1..digits.len().min(4))
+            .find_map(|length| {
+                let (code, national) = digits.split_at(length);
+                Some((DATABASE.by_code(&code.parse::<u16>().ok()?)?, national))
+            })
+            .unwrap_or_default()
+    } else {
+        let plan = region.and_then(|region| DATABASE.by_id(region.as_ref()));
+        (plan.into_iter().collect(), digits.as_str())
+    };
+    let find = |number: fn(&Metadata, &str) -> Option<String>| {
+        plans.iter().find_map(|plan| {
+            let number = number(plan, national)?;
+            let canonical = format!("+{}{number}", plan.country_code());
+            (canonical.len() <= 16 && is_assigned(plan, &number)).then_some(canonical)
+        })
+    };
+    let written = || find(|_, digits| Some(digits.into()));
+    let trunk = || find(|plan, digits| Some(digits.strip_prefix(plan.national_prefix()?)?.into()));
+    // Without a trunk prefix a national number is complete as it is written. With one, digits that start like the
+    // calling code are more likely an international number whose plus sign is missing.
+    let has_trunk = plans.iter().any(|plan| plan.national_prefix().is_some());
+    let found = if international || !has_trunk {
+        written().or_else(trunk)
+    } else {
+        trunk()
+    };
+    found.map_or_else(
+        || parsed(input, region.filter(|_| !international)).or_else(|e| written().ok_or(e)),
+        Ok,
+    )
+}
+
+fn is_assigned(plan: &Metadata, national: &str) -> bool {
+    let types = plan.descriptors();
+    // The patterns have no end of their own, so a match has to reach the last digit.
+    let covers = |descriptor: &phonenumber::metadata::Descriptor| {
+        descriptor.is_match(national)
+            && descriptor
+                .national_number()
+                .find(national)
+                .is_some_and(|found| found.start() == 0 && found.end() == national.len())
+    };
+    covers(types.general())
+        && [
+            types.fixed_line(),
+            types.mobile(),
+            types.toll_free(),
+            types.premium_rate(),
+            types.shared_cost(),
+            types.personal_number(),
+            types.voip(),
+            types.pager(),
+            types.uan(),
+            types.voicemail(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(covers)
+}
+
+fn parsed(input: &str, region: Option<country::Id>) -> AppResult<String> {
     let number = phonenumber::parse(region, input).map_err(|e| match e {
         phonenumber::ParseError::TooShortAfterIdd
         | phonenumber::ParseError::TooShortNsn
@@ -253,6 +325,53 @@ mod tests {
             normalize("030 123456", None).unwrap_err().code,
             "phone_region"
         );
+    }
+    #[test]
+    fn a_parsing_region_never_changes_an_international_number() {
+        for (input, region, expected) in [
+            ("+49 1512 3456789", "US", "+4915123456789"),
+            ("+84 1900 123456", "US", "+841900123456"),
+            ("+39 02 3661 8300", "DE", "+390236618300"),
+            ("+44 (0)121 234 5678", "US", "+441212345678"),
+            ("+1 202 555 0123", "RU", "+12025550123"),
+        ] {
+            assert_eq!(normalize(input, Some(region)).unwrap(), expected, "{input}");
+        }
+    }
+    #[test]
+    fn digits_that_look_like_a_prefix_stay_in_the_number() {
+        for (input, region, expected) in [
+            ("392 123 4567", Some("IT"), "+393921234567"),
+            ("45 20 12 34", Some("DK"), "+4545201234"),
+            ("47 12 34 56", Some("NO"), "+4747123456"),
+            ("48 331 23 45", Some("PL"), "+48483312345"),
+            ("812 123 45 67", Some("RU"), "+78121234567"),
+            ("8 812 123 45 67", Some("RU"), "+78121234567"),
+            ("+7 812 123 45 67", None, "+78121234567"),
+            ("+7 800 123 45 67", None, "+78001234567"),
+            // A calling code without its plus sign, and a prefix that the crate has to rewrite.
+            ("49 711 118259", Some("DE"), "+49711118259"),
+            ("0343 15-555-1212", Some("AR"), "+5493435551212"),
+        ] {
+            assert_eq!(normalize(input, region).unwrap(), expected, "{input}");
+        }
+    }
+    #[test]
+    fn the_examples_of_the_numbering_plans_are_accepted() {
+        for region in [
+            "AT", "CH", "DE", "ES", "FR", "GB", "HU", "IT", "RU", "TR", "UA",
+        ] {
+            let plan = DATABASE.by_id(region).unwrap();
+            let types = plan.descriptors();
+            for example in [types.fixed_line(), types.mobile()] {
+                let example = example.and_then(|kind| kind.example()).unwrap();
+                let expected = format!("+{}{example}", plan.country_code());
+                let national = format!("{}{example}", plan.national_prefix().unwrap_or_default());
+                for (input, region) in [(&expected, "US"), (&national, region)] {
+                    assert_eq!(normalize(input, Some(region)).unwrap(), expected, "{input}");
+                }
+            }
+        }
     }
     #[test]
     fn complete_input_only() {
