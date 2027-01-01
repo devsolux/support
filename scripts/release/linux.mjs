@@ -208,7 +208,7 @@ const DEBIAN =
   'public.ecr.aws/docker/library/debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c';
 export const DISTRIBUTIONS = {
   debian: `FROM ${DEBIAN}\n${debian} libegl1 libgl1 libgl1-mesa-dri libgbm1 fonts-dejavu-core fontconfig-config\n`,
-  fedora: `FROM registry.fedoraproject.org/fedora:45@sha256:eb6cfbd441875644bd3f8df8e43347a667753268b42e856441b271c4c2748e43\n${dnf}\n`,
+  fedora: `FROM registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e\n${dnf}\n`,
   rhel: `FROM quay.io/almalinuxorg/almalinux:10@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6\n${dnf}\n`,
 };
 const DISPLAY = `FROM ${DEBIAN}\n${debian} xvfb x11-utils\n`;
