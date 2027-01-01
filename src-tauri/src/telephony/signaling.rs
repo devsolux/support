@@ -10,19 +10,39 @@ use rsipstack::{
     },
 };
 use std::{
+    io::ErrorKind,
+    net::SocketAddr,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::sync::{Mutex as AsyncMutex, Notify};
+use tokio::{
+    net::{TcpSocket, TcpStream},
+    sync::{Mutex as AsyncMutex, Notify},
+};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroize;
 
+struct Binding {
+    renew: Instant,
+    until: Instant,
+}
+impl Binding {
+    fn new(seconds: u32) -> Self {
+        let now = Instant::now();
+        Self {
+            renew: now + Duration::from_secs((seconds / 2).max(1).into()),
+            until: now + Duration::from_secs(seconds.into()),
+        }
+    }
+}
 pub struct Session {
     pub config: TrunkConfig,
     pub token: CancellationToken,
     registration: AsyncMutex<Option<Registration>>,
     contact: sip::typed::Contact,
-    health: Mutex<Option<Instant>>,
+    // The connection of a TCP or TLS registration. rsipstack cancels it once either side has closed it.
+    flow: Option<CancellationToken>,
+    health: Mutex<Option<Binding>>,
     diagnostic: Arc<Notify>,
     pub saved: std::sync::atomic::AtomicBool,
 }
@@ -103,6 +123,24 @@ impl TransportEventInspector for AdmissionFilter {
     }
 }
 
+async fn connect_from(
+    local: SocketAddr,
+    remote: SocketAddr,
+) -> AppResult<std::io::Result<TcpStream>> {
+    let socket = if remote.is_ipv4() {
+        TcpSocket::new_v4()
+    } else {
+        TcpSocket::new_v6()
+    }
+    .map_err(|_| error("sip_bind"))?;
+    // Lets the bind succeed while an earlier flow from this port is in TIME_WAIT. Windows SO_REUSEADDR permits
+    // port theft instead, so it stays unset there.
+    #[cfg(not(windows))]
+    socket.set_reuseaddr(true).map_err(|_| error("sip_bind"))?;
+    socket.bind(local).map_err(|_| error("sip_bind"))?;
+    Ok(socket.connect(remote).await)
+}
+
 impl Session {
     pub async fn open(
         config: TrunkConfig,
@@ -116,6 +154,7 @@ impl Session {
             async move { allowed }
         });
         let mut connection = None;
+        let mut flow = None;
         let mut direct_listener = None;
         if config.transport == Transport::Udp {
             let udp = UdpConnection::create_connection(
@@ -151,22 +190,16 @@ impl Session {
             };
             tl.outbound = Some(destination.clone());
             if config.transport != Transport::Udp {
-                let socket = if remote.is_ipv4() {
-                    tokio::net::TcpSocket::new_v4()
-                } else {
-                    tokio::net::TcpSocket::new_v6()
+                let mut stream = connect_from(config.bind, remote).await?;
+                // The system keeps the pair of both addresses reserved for a while after a flow closed. The Contact
+                // names the advertised address, so the next flow can start from any port.
+                if stream.as_ref().is_err_and(|e| {
+                    matches!(e.kind(), ErrorKind::AddrInUse | ErrorKind::AddrNotAvailable)
+                }) {
+                    let free = SocketAddr::new(config.bind.ip(), 0);
+                    stream = connect_from(free, remote).await?;
                 }
-                .map_err(|_| error("sip_bind"))?;
-                // The fixed local port is left in TIME_WAIT after a closed flow; allow an
-                // immediate retry like TcpListener::bind. Windows SO_REUSEADDR permits port
-                // theft instead, so it stays unset there.
-                #[cfg(not(windows))]
-                socket.set_reuseaddr(true).map_err(|_| error("sip_bind"))?;
-                socket.bind(config.bind).map_err(|_| error("sip_bind"))?;
-                let stream = socket
-                    .connect(remote)
-                    .await
-                    .map_err(|_| error("sip_connect"))?;
+                let stream = stream.map_err(|_| error("sip_connect"))?;
                 let conn = if config.transport == Transport::Tls {
                     use rustls_pki_types::pem::PemObject;
                     let mut roots = rustls::RootCertStore::empty();
@@ -216,6 +249,9 @@ impl Session {
                         .map_err(|_| error("sip_connect"))?,
                     )
                 };
+                flow = conn.cancel_token();
+                // A registration is silent until its renewal, which can be later than the idle limit of rsipstack.
+                tl.set_stream_idle_timeout(Duration::ZERO);
                 tl.add_connection(conn.clone());
                 // get_via obtains the local flow address from endpoint transports.
                 tl.add_transport(conn.clone());
@@ -271,6 +307,7 @@ impl Session {
             token: token.clone(),
             registration: AsyncMutex::new(registration),
             contact,
+            flow,
             health: Mutex::new(None),
             diagnostic: Arc::new(Notify::new()),
             saved: std::sync::atomic::AtomicBool::new(false),
@@ -354,13 +391,14 @@ impl Session {
         });
         Ok(session)
     }
-    pub async fn check(&self) -> AppResult<u32> {
-        *self.health.lock().map_err(|_| error("sip_internal"))? = None;
+    pub async fn check(&self) -> AppResult<()> {
         if self.config.mode == DeliveryMode::Direct {
             self.diagnostic.notified().await;
-            *self.health.lock().map_err(|_| error("sip_internal"))? =
-                Some(Instant::now() + Duration::from_secs(90));
-            return Ok(90);
+            return self.bound(90);
+        }
+        // rsipstack would dial again on its own, without the configured CA and listen address.
+        if self.flow_closed() {
+            return Err(error("sip_connect"));
         }
         let mut guard = self.registration.lock().await;
         let reg = guard.as_mut().ok_or_else(|| error("sip_internal"))?;
@@ -378,19 +416,28 @@ impl Session {
             _ = self.token.cancelled() => return Err(error("sip_cancelled")),
             response = reg.register(uri, Some(self.config.renewal_seconds)) => response.map_err(|_| error("sip_protocol"))?,
         };
-        let expiry = positive_binding(&response, &self.contact)?;
-        *self.health.lock().map_err(|_| error("sip_internal"))? =
-            Some(Instant::now() + Duration::from_secs(expiry.into()));
-        Ok(expiry)
+        self.bound(positive_binding(&response, &self.contact)?)
     }
-    pub fn signaling_healthy(&self) -> bool {
+    fn bound(&self, seconds: u32) -> AppResult<()> {
+        *self.health.lock().map_err(|_| error("sip_internal"))? = Some(Binding::new(seconds));
+        Ok(())
+    }
+    fn flow_closed(&self) -> bool {
+        self.flow.as_ref().is_some_and(|flow| flow.is_cancelled())
+    }
+    fn holds(&self, until: fn(&Binding) -> Instant) -> bool {
         !self.token.is_cancelled()
+            && !self.flow_closed()
             && self
                 .health
                 .lock()
-                .ok()
-                .and_then(|v| *v)
-                .is_some_and(|t| Instant::now() < t)
+                .is_ok_and(|binding| binding.as_ref().is_some_and(|b| Instant::now() < until(b)))
+    }
+    pub fn signaling_healthy(&self) -> bool {
+        self.holds(|binding| binding.until)
+    }
+    pub fn renewal_due(&self) -> bool {
+        !self.holds(|binding| binding.renew)
     }
 }
 
@@ -403,6 +450,8 @@ pub fn positive_binding(
         StatusCode::Unauthorized
         | StatusCode::ProxyAuthenticationRequired
         | StatusCode::Forbidden => return Err(error("sip_auth")),
+        // rsipstack creates this response itself when the registrar never answers.
+        StatusCode::RequestTimeout => return Err(error("sip_timeout")),
         _ => return Err(error("sip_rejected")),
     }
     let global = response.headers.iter().find_map(|h| {

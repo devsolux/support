@@ -86,48 +86,56 @@ async fn peer(expiry: u32, wrong_contact: bool) -> Peer {
     }
 }
 /// rsipstack always writes Content-Length, so showing how the client handles a peer that omits
-/// it on a stream takes a raw socket. `framed` decides whether the 200 carries the header.
-async fn tcp_registrar(framed: bool) -> u16 {
+/// it on a stream takes a raw socket. `framed` decides whether the 200 carries the header, and the
+/// peer closes a connection after `replies` of them.
+async fn tcp_registrar(framed: bool, replies: usize) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut pending = Vec::new();
-        let mut chunk = [0; 2048];
         loop {
-            let read = stream.read(&mut chunk).await.unwrap_or(0);
-            if read == 0 {
-                return;
-            }
-            pending.extend_from_slice(&chunk[..read]);
-            let Some(end) = pending.windows(4).position(|w| w == b"\r\n\r\n") else {
-                continue;
-            };
-            let head = String::from_utf8_lossy(&pending[..end]).into_owned();
-            pending.drain(..end + 4);
-            if head.trim().is_empty() {
-                continue; // A keep-alive, not a request.
-            }
-            let echoed = |name: &str| {
-                head.lines()
-                    .find(|line| line.starts_with(name))
-                    .unwrap()
-                    .to_string()
-            };
-            let length = if framed { "Content-Length: 0\r\n" } else { "" };
-            let reply = format!(
-                "SIP/2.0 200 OK\r\n{}\r\n{}\r\n{};tag=synthetic\r\n{}\r\n{}\r\n{};expires=60\r\n{length}\r\n",
-                echoed("Via:"),
-                echoed("From:"),
-                echoed("To:"),
-                echoed("Call-ID:"),
-                echoed("CSeq:"),
-                echoed("Contact:"),
-            );
-            stream.write_all(reply.as_bytes()).await.unwrap();
+            let (stream, _) = listener.accept().await.unwrap();
+            answer_registrations(stream, framed, replies).await;
         }
     });
     port
+}
+async fn answer_registrations(mut stream: tokio::net::TcpStream, framed: bool, replies: usize) {
+    let mut pending = Vec::new();
+    let mut chunk = [0; 2048];
+    let mut sent = 0;
+    while sent < replies {
+        let read = stream.read(&mut chunk).await.unwrap_or(0);
+        if read == 0 {
+            return;
+        }
+        pending.extend_from_slice(&chunk[..read]);
+        let Some(end) = pending.windows(4).position(|w| w == b"\r\n\r\n") else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&pending[..end]).into_owned();
+        pending.drain(..end + 4);
+        if head.trim().is_empty() {
+            continue; // A keep-alive, not a request.
+        }
+        let echoed = |name: &str| {
+            head.lines()
+                .find(|line| line.starts_with(name))
+                .unwrap()
+                .to_string()
+        };
+        let length = if framed { "Content-Length: 0\r\n" } else { "" };
+        let reply = format!(
+            "SIP/2.0 200 OK\r\n{}\r\n{}\r\n{};tag=synthetic\r\n{}\r\n{}\r\n{};expires=60\r\n{length}\r\n",
+            echoed("Via:"),
+            echoed("From:"),
+            echoed("To:"),
+            echoed("Call-ID:"),
+            echoed("CSeq:"),
+            echoed("Contact:"),
+        );
+        stream.write_all(reply.as_bytes()).await.unwrap();
+        sent += 1;
+    }
 }
 fn config(port: u16) -> TrunkConfig {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -778,18 +786,166 @@ async fn tcp_registration_needs_content_length_framing() {
         request(config)
     };
     let core = AppCore::test_core();
-    let started = start_check(core.clone(), stream_check(tcp_registrar(true).await))
+    let started = start_check(core.clone(), stream_check(tcp_registrar(true, 9).await))
         .await
         .unwrap();
     let check = completed(&core, &started.request_id).await;
     assert!(check.phase == CheckPhase::Checked, "{:?}", check.code);
 
-    // This ends as sip_rejected when the 32 s transaction timer fires, which is too slow to
+    // This ends as sip_timeout when the 32 s transaction timer fires, which is too slow to
     // await here. A client that tolerated the missing header would pass within milliseconds.
     let core = AppCore::test_core();
-    let started = start_check(core.clone(), stream_check(tcp_registrar(false).await))
+    let started = start_check(core.clone(), stream_check(tcp_registrar(false, 9).await))
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(current(&core, &started.request_id).phase == CheckPhase::Checking);
+}
+
+async fn tcp_session(port: u16) -> AppResult<(TrunkConfig, Arc<signaling::Session>)> {
+    let mut config = config(port);
+    config.transport = Transport::Tcp;
+    let session = registered(config.clone()).await?;
+    Ok((config, session))
+}
+async fn registered(config: TrunkConfig) -> AppResult<Arc<signaling::Session>> {
+    let token = CancellationToken::new();
+    let session = signaling::Session::open(config, Some("synthetic-password"), token).await?;
+    session.check().await?;
+    Ok(session)
+}
+#[tokio::test]
+async fn a_registration_ends_with_its_closed_connection() {
+    let (_, session) = tcp_session(tcp_registrar(true, 1).await).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while session.signaling_healthy() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("A closed connection must not count as a checked one");
+    assert!(session.renewal_due());
+    assert_eq!(session.check().await.unwrap_err().code, "sip_connect");
+}
+#[tokio::test]
+async fn a_closed_tcp_check_can_be_repeated_at_once() {
+    let (config, session) = tcp_session(tcp_registrar(true, 9).await).await.unwrap();
+    session.token.cancel();
+    drop(session);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    registered(config).await.unwrap();
+}
+#[tokio::test]
+async fn a_result_expires_with_its_binding_and_survives_a_suspend_as_expired() {
+    let core = AppCore::test_core();
+    let brief = peer(1, false).await;
+    let started = start_check(core.clone(), request(config(brief.port)))
+        .await
+        .unwrap();
+    let check = completed(&core, &started.request_id).await;
+    assert!(check.phase == CheckPhase::Checked, "{:?}", check.code);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let check = current(&core, &started.request_id);
+    assert!(check.phase == CheckPhase::Expired && check.receipt.is_none());
+
+    let lasting = peer(60, false).await;
+    core.telephony.state.lock().unwrap().last_check = None;
+    let started = start_check(core.clone(), request(config(lasting.port)))
+        .await
+        .unwrap();
+    completed(&core, &started.request_id).await;
+    core.telephony.suspend();
+    let check = current(&core, &started.request_id);
+    assert!(check.phase == CheckPhase::Expired && check.receipt.is_none());
+}
+#[tokio::test]
+async fn a_late_result_leaves_the_whole_time_to_save_it() {
+    let peer = peer(60, false).await;
+    let core = AppCore::test_core();
+    let started = start_check(core.clone(), request(config(peer.port)))
+        .await
+        .unwrap();
+    let soon = Instant::now() + Duration::from_secs(5);
+    let deadline = || core.telephony.state.lock().unwrap().drafts[&started.request_id].deadline;
+    if let Some(draft) = core
+        .telephony
+        .state
+        .lock()
+        .unwrap()
+        .drafts
+        .get_mut(&started.request_id)
+    {
+        draft.deadline = soon;
+    }
+    completed(&core, &started.request_id).await;
+    assert!(deadline() > soon + Duration::from_secs(60));
+    core.telephony.shutdown();
+}
+#[tokio::test]
+async fn a_new_session_does_not_wait_for_the_schedule_of_an_earlier_one() {
+    let peer = peer(2, false).await;
+    let core = AppCore::test_core();
+    let started = start_check(core.clone(), request(config(peer.port)))
+        .await
+        .unwrap();
+    let check = completed(&core, &started.request_id).await;
+    let receipt = check.receipt.unwrap();
+    let vault = MemoryVault::default();
+    let saved = commit(&core, &check.request_id, &receipt, &vault).unwrap();
+    let later = Instant::now() + Duration::from_secs(1800);
+    let mut retry = HashMap::from([(saved.trunk_id.clone(), later)]);
+    let unused = |_: &str| -> AppResult<Zeroizing<String>> { unreachable!() };
+    let before = peer.requests.load(Ordering::Relaxed);
+    supervise(&core, &mut retry, unused).await;
+    assert_eq!(peer.requests.load(Ordering::Relaxed), before);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    supervise(&core, &mut retry, unused).await;
+    assert!(peer.requests.load(Ordering::Relaxed) > before);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let state = core.telephony.state.lock().unwrap();
+    assert!(state.active[&saved.trunk_id].signaling_healthy());
+}
+#[tokio::test]
+async fn a_connection_disabled_during_the_round_is_not_opened() {
+    let (first, second) = (peer(60, false).await, peer(60, false).await);
+    let core = AppCore::test_core();
+    let trunks: Vec<SavedTrunk> = [&first, &second]
+        .map(|peer| SavedTrunk {
+            config: config(peer.port),
+            checked_at: 1,
+            secret_ref: Some("sip-synthetic".into()),
+        })
+        .into();
+    let disabled = trunks[1].config.id.clone();
+    core.with_store(|s| {
+        s.save_telephony(&TelephonySettings {
+            trunks,
+            ..Default::default()
+        })
+    })
+    .unwrap();
+    // The second connection is disabled while the first one is being opened.
+    let read = |_: &str| {
+        let _ = disable_or_remove(&core, &disabled, 0, false, &MemoryVault::default());
+        Ok(Zeroizing::new("synthetic-password".to_owned()))
+    };
+    supervise(&core, &mut HashMap::new(), read).await;
+    assert!(first.requests.load(Ordering::Relaxed) > 0);
+    assert_eq!(second.requests.load(Ordering::Relaxed), 0);
+    core.telephony.shutdown();
+}
+#[test]
+fn a_registrar_that_never_answers_is_a_timeout_and_not_a_rejection() {
+    let contact = sip::typed::Contact::parse("<sip:support@127.0.0.1:5060>").unwrap();
+    let answer = |status_code| {
+        let response = sip::Response {
+            status_code,
+            ..Default::default()
+        };
+        signaling::positive_binding(&response, &contact)
+            .unwrap_err()
+            .code
+    };
+    assert_eq!(answer(StatusCode::RequestTimeout), "sip_timeout");
+    assert_eq!(answer(StatusCode::ServiceUnavailable), "sip_rejected");
 }
