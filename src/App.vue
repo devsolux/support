@@ -55,7 +55,8 @@ const started = ref(false);
 const page = ref<Page>('overview');
 // Settings opens at the part that was used last, unless a button leads to a certain one.
 const settingsPane = ref<SettingsPane>('general');
-const modifier = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl ';
+const mac = navigator.platform.startsWith('Mac');
+const modifier = mac ? '⌘' : 'Ctrl ';
 const viewDirty = ref(false);
 const settingsDirty = ref(false);
 const backupDirty = ref(false);
@@ -159,8 +160,9 @@ function updateSystemTheme(event: MediaQueryListEvent) {
   systemDark.value = event.matches;
 }
 function keydown(event: KeyboardEvent) {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || !ready.value || document.querySelector('dialog[open]'))
-    return;
+  // On a Mac, Ctrl+N and Ctrl+K move the caret and delete text in a field.
+  const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!command || event.altKey || !ready.value || document.querySelector('dialog[open]')) return;
   // Non-Latin layouts (Russian, Ukrainian) report translated characters; use the physical key.
   const letter = /^[a-z]$/i.test(event.key)
     ? event.key.toLowerCase()
@@ -171,7 +173,9 @@ function keydown(event: KeyboardEvent) {
     event.preventDefault();
     palette.value = true;
   }
-  if (event.key === ',') {
+  // The comma key types a letter on Russian, Ukrainian, and Arabic layouts. On Latin ones (Turkish ö) it has its own use.
+  const comma = event.code === 'Comma' && /^\p{L}$/u.test(event.key) && !/^\p{Script=Latin}$/u.test(event.key);
+  if (event.key === ',' || comma) {
     event.preventDefault();
     void changePage('settings');
   }

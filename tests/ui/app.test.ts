@@ -224,3 +224,40 @@ test.each([
   await flushPromises();
   expect(app.find('.error-banner p').text()).toBe(message);
 });
+const press = (init: KeyboardEventInit) => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+  document.dispatchEvent(event);
+  return event;
+};
+test('on a Mac Control+N and Control+K belong to the text field, and Command+K opens the search', async () => {
+  vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  replies.create_note = () => note('created');
+  const app = await openApp();
+  expect(press({ key: 'n', code: 'KeyN', ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(press({ key: 'k', code: 'KeyK', ctrlKey: true }).defaultPrevented).toBe(false);
+  await flushPromises();
+  expect(calls('create_note')).toHaveLength(0);
+  expect(app.find('.command-dialog').exists()).toBe(false);
+  press({ key: 'k', code: 'KeyK', metaKey: true });
+  await flushPromises();
+  expect(app.find('.command-dialog').exists()).toBe(true);
+});
+test('Ctrl and the comma key open Settings on a Russian layout', async () => {
+  replies.audio_devices = () => [];
+  replies.telephony_profiles = () => [];
+  replies.telephony_snapshot = () => ({ revision: 0, trunks: [], numbers: [], checks: [] });
+  const app = await openApp();
+  // The same key types ö on a Turkish keyboard, which is no shortcut.
+  press({ key: 'ö', code: 'Comma', ctrlKey: true });
+  await flushPromises();
+  expect(app.find('.settings-view').exists()).toBe(false);
+  press({ key: 'б', code: 'Comma', ctrlKey: true });
+  await flushPromises();
+  expect(app.find('.settings-view').exists()).toBe(true);
+});

@@ -224,7 +224,7 @@ test('an edit survives a change of the Settings part, and an invalid field in a 
   await mockDesktop(page);
   await page.goto('/');
   await expect(navButton(page, en.settings)).toBeEnabled();
-  await page.keyboard.press('Control+,');
+  await page.keyboard.press('ControlOrMeta+,');
   await expect(navButton(page, en.settings)).toHaveAttribute('aria-current', 'page');
   await page.getByRole('combobox', { name: en.theme, exact: true }).selectOption('light');
   await openPane(page, en.aiShort);
@@ -299,7 +299,7 @@ test('keyboard navigation and Quit use the same Settings discard confirmation', 
   await page.goto('/');
   await navButton(page, en.settings).click();
   await page.getByRole('combobox', { name: en.theme, exact: true }).selectOption('light');
-  await page.keyboard.press('Control+n');
+  await page.keyboard.press('ControlOrMeta+n');
   await expect(page.getByRole('dialog', { name: en.unsavedChanges })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(await commands(page)).not.toContain('create_note');
