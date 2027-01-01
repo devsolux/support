@@ -116,11 +116,15 @@ jobs:
       - name: Point the build to LLVM
         if: runner.os == 'Windows'
         run: |
-          llvm='C:\Program Files\LLVM\bin'
-          if [ ! -f "$(cygpath "$llvm")/libclang.dll" ]; then
-            echo "::error::LLVM with libclang is required."
+          # The copy of Visual Studio, because its C++ library refuses an older Clang, such as the separate LLVM can be.
+          studio=$('/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -products '*' \
+            -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath | tr -d '\r')
+          llvm="$studio\VC\Tools\Llvm\x64\bin"
+          if [ -z "$studio" ] || [ ! -f "$(cygpath "$llvm")/libclang.dll" ]; then
+            echo "::error::Visual Studio with Clang and libclang is required."
             exit 1
           fi
+          "$(cygpath "$llvm")/clang-cl.exe" --version
           echo "LIBCLANG_PATH=$llvm" >> "$GITHUB_ENV"
           if [ "$TARGET" = windows-arm64 ]; then
             # whisper.cpp refuses the MSVC compiler for ARM. clang-cl uses the same libraries and linker.
