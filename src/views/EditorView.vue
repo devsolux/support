@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AiAction, Bootstrap, Note, UiLocale } from '../domain/types';
 import { LANGUAGE_NAMES, MAX_TEXT_BYTES, UI_LOCALES } from '../domain/types';
-import { byteLength, clampBytes, type Draft } from '../domain/editor';
+import { byteLength, clampInsertion, type Draft } from '../domain/editor';
 import { useFormat } from '../composables/useFormat';
 import { wordCount, type SettingsPane } from '../domain/workbench';
 import AppIcon from '../components/AppIcon.vue';
@@ -45,9 +45,12 @@ function value(event: Event) {
 // navigation, so keep the field within it as the user types.
 function title(event: Event) {
   const input = event.target as HTMLInputElement;
-  const clamped = clampBytes(input.value, 200);
-  if (clamped !== input.value) input.value = clamped;
-  return clamped;
+  const { text, caret } = clampInsertion(input.value, input.selectionStart ?? input.value.length, 200);
+  if (text !== input.value) {
+    input.value = text;
+    input.setSelectionRange(caret, caret);
+  }
+  return text;
 }
 </script>
 <template>

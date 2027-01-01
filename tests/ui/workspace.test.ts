@@ -6,6 +6,8 @@ import { useWorkspace } from '../../src/composables/useWorkspace';
 import TicketsView from '../../src/views/TicketsView.vue';
 import SettingsPanel from '../../src/components/SettingsPanel.vue';
 import ConnectionsPanel from '../../src/components/ConnectionsPanel.vue';
+import EditorView from '../../src/views/EditorView.vue';
+import { makeDraft } from '../../src/domain/editor';
 import en from '../../src/locales/en.json';
 import { EMPTY_WORKBENCH } from '../../src/domain/workbench';
 import { note, settings, workspace } from '../fixtures/workspace';
@@ -140,6 +142,29 @@ test('intake source chooser renders real note titles and submits the reviewed so
   });
   expect(wrapper.find('dialog').exists()).toBe(true);
   expect(wrapper.emitted('error')).toHaveLength(1);
+});
+test('a new revision of the source note keeps what was typed into an intake', async () => {
+  const wrapper = mount(TicketsView, {
+    props: { workbench: structuredClone(EMPTY_WORKBENCH), notes: [note()], sourceId: 'synthetic-note' },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  await nextTick();
+  const fields = wrapper.findAll('textarea');
+  await fields[0]!.setValue('Please send a quote.');
+  await fields[1]!.setValue('Quotation requested.');
+  await wrapper.setProps({ notes: [{ ...note(), ai_text: 'Synthetic result', revision: 1 }] });
+  ipc.invoke.mockRejectedValueOnce({ code: 'busy', message: 'Synthetic' });
+  await wrapper.find('.dialog-actions .primary').trigger('click');
+  await flushPromises();
+  expect(ipc.invoke).toHaveBeenCalledWith('create_ticket', {
+    input: {
+      note_id: 'synthetic-note',
+      note_revision: 1,
+      requests: [{ category: 'other', statement: 'Please send a quote.', summary: 'Quotation requested.' }],
+      report_language: 'en',
+    },
+  });
 });
 test('saving interface preferences preserves the independent speech language', async () => {
   const data = workspace();
@@ -308,4 +333,59 @@ test('review reasons and department names stay within the native byte limits', a
   await intakes.find('.dialog-actions .primary').trigger('click');
   await flushPromises();
   expect(ipc.invoke).toHaveBeenCalledWith('review_ticket', expect.objectContaining({ reason: 'Ж'.repeat(1000) }));
+});
+const eventHandler = (name: string) => ipc.listen.mock.calls.find(([event]) => event === name)![1];
+test('text typed while a new note is being created stays in the previous note', async () => {
+  const state = await openWorkspace();
+  let finish: (value: unknown) => void = () => {};
+  ipc.invoke.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  const creating = state.newNote();
+  await flushPromises();
+  state.draft.value.text = 'Typed at the last moment';
+  ipc.invoke.mockImplementationOnce(async (_command, { edit }) => ({ ...note(), text: edit.text, revision: 1 }));
+  finish({ ...note('created'), title: '', text: '' });
+  await creating;
+  expect(state.draft.value.id).toBe('created');
+  expect(state.data.value!.notes.find((item) => item.id === 'synthetic-note')!.text).toBe('Typed at the last moment');
+});
+test('an edit that is undone while its save is under way stays undone', async () => {
+  const state = await openWorkspace();
+  const original = state.draft.value.text;
+  const saved = { ...note(), text: `${original}x`, revision: 1 };
+  let finish: (value: unknown) => void = () => {};
+  ipc.invoke.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  ipc.invoke.mockImplementationOnce(async (_command, { edit }) => ({ ...note(), text: edit.text, revision: 2 }));
+  state.draft.value.text = saved.text;
+  const saving = state.flush();
+  state.draft.value.text = original;
+  // Rust sends the event before it answers the command.
+  eventHandler('support:note')({ payload: saved });
+  finish(saved);
+  await saving;
+  expect(state.draft.value.text).toBe(original);
+  expect(state.data.value!.notes[0]!.text).toBe(original);
+});
+test('typing into a full title never removes its end', async () => {
+  const full = `${'ж'.repeat(99)}я`;
+  const wrapper = mount(EditorView, {
+    props: {
+      workspace: workspace(),
+      draft: { ...makeDraft(note()), title: full },
+      selected: note(),
+      busy: false,
+      saving: false,
+      dirty: false,
+      pending: false,
+      aiAvailable: false,
+      copied: null,
+    },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  const field = wrapper.find('.title-input');
+  const input = field.element as HTMLInputElement;
+  input.value = `Ж${full}`;
+  input.setSelectionRange(1, 1);
+  await field.trigger('input');
+  expect(wrapper.emitted('title')?.at(-1)).toEqual([full]);
 });

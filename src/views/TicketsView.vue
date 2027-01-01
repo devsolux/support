@@ -76,6 +76,14 @@ function loadSource(id: string) {
   requests.value = [{ category: 'other', statement: '', summary: '' }];
 }
 watch(selectedSourceId, loadSource);
+// An AI result or a finished recording gives the note a new revision while the form is open. What was typed stays.
+watch(
+  () => props.notes,
+  (notes) => {
+    const current = notes.find((note) => note.id === source.value?.id);
+    if (current && source.value && current.revision > source.value.revision) source.value = { ...current };
+  },
+);
 watch(
   () => props.sourceId,
   (id) => {

@@ -47,11 +47,15 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
   function fail(value: unknown) {
     error.value = asAppError(value);
   }
+  function adopt(note: Note) {
+    // The event of a save arrives before its reply. An edit that was undone in the meantime looks clean until then.
+    if (!saveTask && draft.value.id === note.id && !dirty.value && note.revision >= draft.value.baseRevision)
+      draft.value = makeDraft(note);
+  }
   function receiveNote(note: Note) {
     if (!events.note(note) || !data.value) return;
     data.value.notes = mergeNote(data.value.notes, note);
-    if (draft.value.id === note.id && !dirty.value && note.revision >= draft.value.baseRevision)
-      draft.value = makeDraft(note);
+    adopt(note);
     void followRecording();
   }
   async function followRecording() {
@@ -108,6 +112,7 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
     } finally {
       saveTask = null;
       saving.value = false;
+      if (selected.value) adopt(selected.value);
     }
   }
   watch(
@@ -245,7 +250,8 @@ export function useWorkspace(onCloseRequested?: (quit: boolean) => Promise<void>
     await flush();
     const note = await invoke<Note>('create_note');
     receiveNote(note);
-    draft.value = makeDraft(note);
+    // The previous note can be edited until the new one exists, so it is saved once more.
+    await selectNote(note.id);
   }
   async function removeNote(id: string = draft.value.id) {
     if (!id) return;
