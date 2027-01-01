@@ -182,3 +182,26 @@ test('an import preview for old text cannot approve a newer import draft', async
   await flushPromises();
   expect(button('Save').attributes('disabled')).toBeDefined();
 });
+test('a checked connection keeps its result when the form is submitted again', async () => {
+  await open();
+  await edit();
+  await wrapper.find('form').trigger('submit');
+  await flushPromises();
+  state.checks[0] = { ...state.checks[0]!, phase: 'checked', receipt: 'native-opaque-receipt', duration_ms: 12 };
+  await vi.advanceTimersByTimeAsync(1000);
+  await flushPromises();
+  ipc.invoke.mockClear();
+  expect(button('Validate & check').attributes('disabled')).toBeDefined();
+  await wrapper.find('form').trigger('submit');
+  await flushPromises();
+  expect(ipc.invoke.mock.calls.some(([name]) => name === 'telephony_check')).toBe(false);
+  expect(button('Save connection').attributes('disabled')).toBeUndefined();
+});
+test('an address that cannot be read is explained', async () => {
+  await open();
+  await edit();
+  ipc.invoke.mockRejectedValueOnce('invalid args `request` for command `telephony_check`: invalid socket address');
+  await wrapper.find('form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.text()).toContain(en.sip_invalid_config);
+});

@@ -164,7 +164,8 @@ function chooseProfile() {
 }
 async function validateAndCheck() {
   await run(async () => {
-    if (!trunk.value) return;
+    // A result that can still be saved belongs to exactly these fields, and checking again would only discard it.
+    if (!trunk.value || check.value?.receipt) return;
     const id = crypto.randomUUID();
     requestId.value = id;
     const config = clone(trunk.value);
@@ -189,6 +190,8 @@ async function validateAndCheck() {
         check.value = null;
         requestId.value = null;
       }
+      // Tauri itself refuses an address or a number that cannot be read, and then answers with a plain text.
+      if (typeof error === 'string') throw { code: 'sip_invalid_config', message: error };
       throw error;
     }
   });
@@ -389,7 +392,8 @@ async function commitImport() {
               </select></label
             >
             <label v-if="trunk.mode === 'registration'"
-              >{{ t('sipRenewal') }}<input v-model.number="trunk.renewal_seconds" type="number" min="60" max="3600"
+              >{{ t('sipRenewal')
+              }}<input v-model.number="trunk.renewal_seconds" type="number" min="60" max="3600" required
             /></label>
           </div>
           <label
@@ -413,7 +417,11 @@ async function commitImport() {
           }}<span v-if="check.code"> — {{ label(check.code) }}</span>
         </p>
         <div class="button-row">
-          <button class="primary" type="submit" :disabled="busy || checking || !selectedProfile?.check_available">
+          <button
+            class="primary"
+            type="submit"
+            :disabled="busy || checking || !!check?.receipt || !selectedProfile?.check_available"
+          >
             {{ t('validateCheck') }}
           </button>
           <button
