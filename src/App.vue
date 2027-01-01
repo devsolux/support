@@ -96,6 +96,7 @@ const openReviews = computed(() => workbench.value.tickets.filter((ticket) => ti
 const aiAvailable = computed(
   () =>
     !!data.value &&
+    !data.value.ai_note_id &&
     !noteBusy.value &&
     !pending.value &&
     !dialog.value &&
@@ -402,7 +403,9 @@ async function confirmAi() {
   const request = aiRequest.value;
   if (!request) return;
   dialog.value = null;
-  await w.perform(() => w.processNote(request));
+  error.value = null;
+  // An answer can take more than a minute. Only the note it is for is busy until then.
+  await w.processNote(request).catch(w.fail);
 }
 async function stop(abort = false) {
   try {

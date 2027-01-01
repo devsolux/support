@@ -261,3 +261,31 @@ test('Ctrl and the comma key open Settings on a Russian layout', async () => {
   await flushPromises();
   expect(app.find('.settings-view').exists()).toBe(true);
 });
+test('a running AI request leaves the other notes usable', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  const value = settings();
+  value.ai = { ...value.ai, enabled: true, openai_model: 'synthetic-model' };
+  replies.bootstrap = () => ({
+    ...workspace(),
+    settings: value,
+    credentials: { ...workspace().credentials, openai: 'saved' },
+  });
+  replies.process_note = () => {
+    send('support:ai-state', 'synthetic-note');
+    return new Promise(() => {});
+  };
+  const app = await openApp();
+  await app.findAll('.sidebar nav button')[1]!.trigger('click');
+  await flushPromises();
+  await app.find('.assistant-actions button').trigger('click');
+  await flushPromises();
+  await app.find('.dialog-actions .primary').trigger('click');
+  await flushPromises();
+  expect(app.find('.ai-pending').exists()).toBe(true);
+  expect(app.find('.new-note-button').attributes('disabled')).toBeUndefined();
+});
