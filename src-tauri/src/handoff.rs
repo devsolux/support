@@ -10,8 +10,14 @@ use crate::{
     },
 };
 use lettre::{
-    Message, SmtpTransport, Transport, address::Envelope, message::header::ContentType,
-    transport::smtp::authentication::Credentials,
+    Message,
+    address::Envelope,
+    message::header::ContentType,
+    transport::smtp::{
+        authentication::{Credentials, DEFAULT_MECHANISMS},
+        client::{SmtpConnection, TlsParameters},
+        extension::ClientId,
+    },
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -32,7 +38,42 @@ pub fn secret_name(settings: &SmtpSettings) -> String {
     )
 }
 
-pub fn transport(settings: &SmtpSettings) -> AppResult<SmtpTransport> {
+/// Everything one connection to the configured server needs.
+struct Connector {
+    host: String,
+    port: u16,
+    // `connector` always sets it. Only the loopback peer of the tests works without TLS.
+    tls: Option<(SmtpSecurity, TlsParameters)>,
+    credentials: Option<Credentials>,
+}
+impl Connector {
+    /// Connects, starts TLS, and signs in. A message is sent only through the connection that passed all of it.
+    fn connect(&self) -> Result<SmtpConnection, lettre::transport::smtp::Error> {
+        let hello = ClientId::default();
+        let (wrapper, upgrade) = match &self.tls {
+            Some((SmtpSecurity::Tls, tls)) => (Some(tls), None),
+            Some((SmtpSecurity::Starttls, tls)) => (None, Some(tls)),
+            None => (None, None),
+        };
+        let mut connection = SmtpConnection::connect(
+            (self.host.as_str(), self.port),
+            Some(Duration::from_secs(20)),
+            &hello,
+            wrapper,
+            None,
+        )?;
+        // A server that does not offer STARTTLS is an error, never a reason to go on in the clear.
+        if let Some(tls) = upgrade {
+            connection.starttls(tls, &hello)?;
+        }
+        if let Some(credentials) = &self.credentials {
+            connection.auth(DEFAULT_MECHANISMS, credentials)?;
+        }
+        Ok(connection)
+    }
+}
+
+fn connector(settings: &SmtpSettings) -> AppResult<Connector> {
     settings.validate()?;
     if !settings.enabled {
         return Err(AppError::new(
@@ -40,22 +81,31 @@ pub fn transport(settings: &SmtpSettings) -> AppResult<SmtpTransport> {
             "Enable SMTP in the desktop connection settings.",
         ));
     }
-    let builder = match settings.security {
-        SmtpSecurity::Tls => SmtpTransport::relay(&settings.host),
-        SmtpSecurity::Starttls => SmtpTransport::starttls_relay(&settings.host),
-    }
-    .map_err(|_| AppError::new("smtp_tls", "The SMTP TLS configuration is invalid."))?;
-    let mut builder = builder
-        .port(settings.port)
-        .timeout(Some(Duration::from_secs(20)));
-    if !settings.username.is_empty() {
+    let tls = TlsParameters::new(settings.host.clone())
+        .map_err(|_| AppError::new("smtp_tls", "The SMTP TLS configuration is invalid."))?;
+    let credentials = if settings.username.is_empty() {
+        None
+    } else {
         let password = crate::secrets::read_secret(&secret_name(settings))?;
-        builder = builder.credentials(Credentials::new(
+        Some(Credentials::new(
             settings.username.clone(),
             password.to_string(),
-        ));
-    }
-    Ok(builder.build())
+        ))
+    };
+    Ok(Connector {
+        host: settings.host.clone(),
+        port: settings.port,
+        tls: Some((settings.security.clone(), tls)),
+        credentials,
+    })
+}
+
+/// Signs in to the saved account without sending a message.
+pub fn test_connection(settings: &SmtpSettings) -> AppResult<bool> {
+    let mut connection = connector(settings)?.connect().map_err(|_| AppError::new("smtp_test_failed", "SMTP connection failed. Check the saved account, credential, TLS mode, and network. No message was sent."))?;
+    let connected = connection.test_connected();
+    connection.abort();
+    Ok(connected)
 }
 
 pub fn queue(store: &Store, id: &str, expected_revision: i64) -> AppResult<()> {
@@ -350,17 +400,12 @@ fn dispatch_one(core: &Arc<AppCore>, app: &tauri::AppHandle) -> AppResult<()> {
         core.dispatching.store(false, Ordering::Release)
     });
     notify(app, core);
-    match transport(&job.smtp).and_then(|transport| Ok((transport, message(&job)?))) {
+    match connector(&job.smtp).and_then(|connector| Ok((connector, message(&job)?))) {
         Err(error) => {
             job.state = DeliveryState::Held;
             job.error_code = Some(error.code.into());
         }
-        // Connect, TLS and authentication finish before any message data is sent, so a
-        // failure there is a known non-delivery, not an ambiguous "delivery unknown".
-        Ok((transport, message)) => match transport.test_connection() {
-            Ok(true) => apply_submission_result(&mut job, transport.send(&message)),
-            result => apply_preflight_failure(&mut job, result.err()),
-        },
+        Ok((connector, message)) => attempt(&mut job, &connector, &message),
     }
     job.updated_at = now_ms();
     core.with_store(|store| store.save_record("deliveries", &job.id, &job))?;
@@ -368,14 +413,25 @@ fn dispatch_one(core: &Arc<AppCore>, app: &tauri::AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+/// After a failed write, for example on a full disk, a delivery can stay 'sending' in the store. This settles it as
+/// soon as the store accepts writes again, and not only at the next start.
+fn settle(interrupted: &mut bool, failed: bool, recover: impl FnOnce() -> AppResult<()>) -> bool {
+    *interrupted |= failed;
+    if !*interrupted {
+        return false;
+    }
+    *interrupted = recover().is_err();
+    !*interrupted
+}
+
 pub fn start_worker(core: Arc<AppCore>, app: tauri::AppHandle) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("support-handoff".into())
         .spawn(move || {
+            let mut interrupted = false;
             while !core.quitting.load(Ordering::Acquire) {
-                if dispatch_one(&core, &app).is_err() {
-                    // A failed durable receipt write leaves 'sending' in storage for explicit recovery.
-                    let _ = core.with_store(recover);
+                let failed = dispatch_one(&core, &app).is_err();
+                if settle(&mut interrupted, failed, || core.with_store(recover)) {
                     notify(&app, &core);
                 }
                 std::thread::sleep(Duration::from_secs(3));
@@ -477,6 +533,19 @@ mod tests {
     }
 }
 
+// Connect, TLS, and sign-in finish before any message data is sent, so a failure there is a known non-delivery.
+// The message goes through the same connection: a second one could fail on its own and look ambiguous.
+fn attempt(job: &mut Delivery, connector: &Connector, message: &Message) {
+    match connector.connect() {
+        Err(error) => apply_preflight_failure(job, &error),
+        Ok(mut connection) => {
+            let result = connection.send(message.envelope(), &message.formatted());
+            connection.abort();
+            apply_submission_result(job, result);
+        }
+    }
+}
+
 fn apply_submission_result(
     job: &mut Delivery,
     result: Result<lettre::transport::smtp::response::Response, lettre::transport::smtp::Error>,
@@ -490,6 +559,12 @@ fn apply_submission_result(
         Err(error) if error.is_permanent() => {
             job.state = DeliveryState::Failed;
             job.error_code = Some("smtp_rejected_permanent".into());
+        }
+        // Refused here, before the first command, because the server lacks an extension that the message needs, such
+        // as SMTPUTF8 for an address with an umlaut.
+        Err(error) if error.is_client() => {
+            job.state = DeliveryState::Failed;
+            job.error_code = Some("smtp_unsupported".into());
         }
         Err(_) => {
             // An I/O error may happen after DATA acceptance. Never retry that ambiguity automatically.
@@ -511,8 +586,8 @@ fn retry_later(job: &mut Delivery, code: &str) {
 
 // Nothing was transmitted: unreachable or misconfigured servers get the bounded automatic
 // retry budget instead of an operator-acknowledged duplicate risk.
-fn apply_preflight_failure(job: &mut Delivery, error: Option<lettre::transport::smtp::Error>) {
-    if error.as_ref().is_some_and(|error| error.is_permanent()) {
+fn apply_preflight_failure(job: &mut Delivery, error: &lettre::transport::smtp::Error) {
+    if error.is_permanent() {
         job.state = DeliveryState::Failed;
         job.error_code = Some("smtp_rejected_permanent".into());
     } else {

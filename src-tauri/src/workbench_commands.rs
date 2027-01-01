@@ -198,8 +198,9 @@ pub async fn test_smtp(window: WebviewWindow, core: State<'_, Arc<AppCore>>) -> 
     let core = core.inner().clone();
     blocking(move || {
         let settings = core.with_store(workbench::integrations)?.smtp;
-        crate::handoff::transport(&settings)?.test_connection().map_err(|_| AppError::new("smtp_test_failed", "SMTP connection failed. Check the saved account, credential, TLS mode, and network. No message was sent."))
-    }).await
+        crate::handoff::test_connection(&settings)
+    })
+    .await
 }
 
 #[tauri::command]

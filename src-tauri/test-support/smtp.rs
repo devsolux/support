@@ -52,10 +52,8 @@ fn queued() -> (Store, Delivery, Integrations) {
 
 // Loopback-only synthetic SMTP peer. No credential lookup, DNS, TLS downgrade in
 // production, or real recipient is involved. Exercise Lettre's actual DATA response.
-fn submit(
-    job: &Delivery,
-    completion: Option<&'static str>,
-) -> Result<lettre::transport::smtp::response::Response, lettre::transport::smtp::Error> {
+// It serves exactly one connection, so a second one for the message would fail.
+fn submit(job: &mut Delivery, completion: Option<&'static str>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let worker = std::thread::spawn(move || {
@@ -99,41 +97,60 @@ fn submit(
             }
         }
     });
-    let result = SmtpTransport::builder_dangerous("127.0.0.1")
-        .port(port)
-        .timeout(Some(Duration::from_secs(3)))
-        .build()
-        .send(&message(job).unwrap());
+    let message = message(job).unwrap();
+    attempt(job, &local(port), &message);
     worker.join().unwrap();
-    result
+}
+fn local(port: u16) -> Connector {
+    Connector {
+        host: "127.0.0.1".into(),
+        port,
+        tls: None,
+        credentials: None,
+    }
 }
 
 #[test]
 fn recipient_acceptance_without_final_data_acceptance_is_unknown() {
     let (_, mut job, _) = queued();
     job.attempts = 1;
-    let result = submit(&job, None);
-    apply_submission_result(&mut job, result);
+    submit(&mut job, None);
     assert_eq!(job.state, DeliveryState::DeliveryUnknown);
 }
 #[test]
 fn only_final_submission_success_is_marked_submitted() {
     let (_, mut job, _) = queued();
-    let result = submit(&job, Some("250 Message accepted\r\n"));
-    apply_submission_result(&mut job, result);
+    submit(&mut job, Some("250 Message accepted\r\n"));
     assert_eq!(job.state, DeliveryState::Submitted);
+}
+#[test]
+fn an_address_the_server_cannot_take_is_a_known_failure() {
+    let (_, mut job, _) = queued();
+    job.recipient = "info@müller.example".into();
+    submit(&mut job, Some("250 Message accepted\r\n"));
+    assert_eq!(job.state, DeliveryState::Failed);
+    assert_eq!(job.error_code.as_deref(), Some("smtp_unsupported"));
+}
+#[test]
+fn an_interrupted_delivery_is_settled_as_soon_as_the_store_allows_it() {
+    let full = || Err(AppError::new("storage", "Synthetic full disk."));
+    let mut interrupted = false;
+    assert!(!settle(&mut interrupted, false, || unreachable!()));
+    assert!(!settle(&mut interrupted, true, full));
+    // The next rounds have nothing to send, and the delivery still has to be settled.
+    assert!(!settle(&mut interrupted, false, full));
+    assert!(settle(&mut interrupted, false, || Ok(())));
+    assert!(!settle(&mut interrupted, false, || unreachable!()));
 }
 #[test]
 fn explicit_transient_rejections_have_a_bounded_retry_budget() {
     let (_, mut job, _) = queued();
     job.attempts = 1;
-    let result = submit(&job, Some("450 Temporarily rejected\r\n"));
-    apply_submission_result(&mut job, result);
+    submit(&mut job, Some("450 Temporarily rejected\r\n"));
     assert_eq!(job.state, DeliveryState::Pending);
     assert!(job.next_attempt > now_ms());
     job.attempts = 5;
-    let result = submit(&job, Some("450 Temporarily rejected\r\n"));
-    apply_submission_result(&mut job, result);
+    submit(&mut job, Some("450 Temporarily rejected\r\n"));
     assert_eq!(job.state, DeliveryState::Failed);
 }
 #[test]
@@ -143,13 +160,8 @@ fn unreachable_servers_retry_automatically_instead_of_delivery_unknown() {
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = closed.local_addr().unwrap().port();
     drop(closed);
-    let result = SmtpTransport::builder_dangerous("127.0.0.1")
-        .port(port)
-        .timeout(Some(Duration::from_secs(3)))
-        .build()
-        .test_connection();
-    assert!(result.is_err());
-    apply_preflight_failure(&mut job, result.err());
+    let message = message(&job).unwrap();
+    attempt(&mut job, &local(port), &message);
     assert_eq!(job.state, DeliveryState::Pending);
     assert_eq!(job.error_code.as_deref(), Some("smtp_unreachable"));
     assert!(job.next_attempt > now_ms());
@@ -157,8 +169,7 @@ fn unreachable_servers_retry_automatically_instead_of_delivery_unknown() {
 #[test]
 fn permanent_rejection_never_automatically_retries() {
     let (_, mut job, _) = queued();
-    let result = submit(&job, Some("550 Rejected\r\n"));
-    apply_submission_result(&mut job, result);
+    submit(&mut job, Some("550 Rejected\r\n"));
     assert_eq!(job.state, DeliveryState::Failed);
 }
 #[test]
