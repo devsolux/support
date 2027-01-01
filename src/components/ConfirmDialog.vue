@@ -26,9 +26,14 @@ function cancel(event: Event) {
   event.preventDefault();
   if (!props.busy) emit('cancel');
 }
+// The WebView closes a dialog on a second Escape even when its cancel event was prevented.
+function closed() {
+  if (props.busy) dialog.value?.showModal();
+  else if (dialog.value) emit('cancel');
+}
 </script>
 <template>
-  <dialog ref="dialog" class="confirm-dialog" :aria-labelledby="id" @cancel="cancel">
+  <dialog ref="dialog" class="confirm-dialog" :aria-labelledby="id" @cancel="cancel" @close="closed">
     <header class="dialog-heading">
       <h2 :id="id">{{ title }}</h2>
       <button class="icon-button" :aria-label="t('dismiss')" :disabled="busy" @click="emit('cancel')">

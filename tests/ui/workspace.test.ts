@@ -6,6 +6,7 @@ import { useWorkspace } from '../../src/composables/useWorkspace';
 import TicketsView from '../../src/views/TicketsView.vue';
 import SettingsPanel from '../../src/components/SettingsPanel.vue';
 import ConnectionsPanel from '../../src/components/ConnectionsPanel.vue';
+import ConfirmDialog from '../../src/components/ConfirmDialog.vue';
 import EditorView from '../../src/views/EditorView.vue';
 import { makeDraft } from '../../src/domain/editor';
 import en from '../../src/locales/en.json';
@@ -407,4 +408,17 @@ test('typing into a full title never removes its end', async () => {
   input.setSelectionRange(1, 1);
   await field.trigger('input');
   expect(wrapper.emitted('title')?.at(-1)).toEqual([full]);
+});
+test('a busy confirmation stays open when the WebView closes it on a second Escape', async () => {
+  const wrapper = mount(ConfirmDialog, {
+    props: { title: 'Synthetic', confirmLabel: 'Synthetic', busy: true },
+    attachTo: document.body,
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  const dialog = wrapper.element as HTMLDialogElement;
+  dialog.close();
+  await wrapper.trigger('close');
+  expect(dialog.open).toBe(true);
+  expect(wrapper.emitted('cancel')).toBeUndefined();
 });
