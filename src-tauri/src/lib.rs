@@ -347,8 +347,8 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("Support could not initialize the desktop runtime");
-    app.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+    app.run(|app, event| match event {
+        tauri::RunEvent::ExitRequested { api, .. } => {
             let core = app.state::<Arc<AppCore>>();
             if !core.quitting.load(Ordering::Acquire) {
                 api.prevent_exit();
@@ -356,5 +356,9 @@ pub fn run() {
                 let _ = app.emit_to("main", "support:close-requested", true);
             }
         }
+        // A click in the Dock, or opening the app again, while the closed window keeps it running.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => show_main(app),
+        _ => (),
     });
 }
