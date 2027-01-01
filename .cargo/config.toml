@@ -1,3 +1,7 @@
 # whisper.cpp otherwise compiles for the processor of the build machine, and a published app would crash on an older one.
 [env]
 GGML_NATIVE = "OFF"
+# The build of whisper.cpp through Cargo drops the C++ exceptions that CMake turns on for Windows. Clang then refuses
+# the code, and the MSVC compiler builds it without cleaning up after an exception.
+CXXFLAGS_aarch64_pc_windows_msvc = "/EHsc"
+CXXFLAGS_x86_64_pc_windows_msvc = "/EHsc"
