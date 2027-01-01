@@ -231,6 +231,19 @@ impl Default for SmtpSettings {
 }
 impl SmtpSettings {
     pub fn validate(&self) -> AppResult<()> {
+        let invalid = || {
+            AppError::new(
+                "invalid_smtp",
+                "Enter a valid SMTP hostname, port, and username.",
+            )
+        };
+        // The page checks these limits for an unused account too, so a restored one has to meet them.
+        if self.port == 0
+            || self.username.len() > 320
+            || self.username.chars().any(char::is_control)
+        {
+            return Err(invalid());
+        }
         if !self.enabled && self.host.is_empty() && self.from.is_empty() {
             return Ok(());
         }
@@ -240,14 +253,8 @@ impl SmtpSettings {
                 .host
                 .chars()
                 .any(|c| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
-            || self.port == 0
-            || self.username.len() > 320
-            || self.username.chars().any(char::is_control)
         {
-            return Err(AppError::new(
-                "invalid_smtp",
-                "Enter a valid SMTP hostname, port, and username.",
-            ));
+            return Err(invalid());
         }
         validate_address(&self.from)?;
         Ok(())
@@ -456,6 +463,18 @@ pub fn limit_error() -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_unused_smtp_account_keeps_the_limits_of_the_page() {
+        let valid = |change: fn(&mut SmtpSettings)| {
+            let mut settings = SmtpSettings::default();
+            change(&mut settings);
+            settings.validate().is_ok()
+        };
+        assert!(valid(|_| ()));
+        assert!(!valid(|settings| settings.port = 0));
+        assert!(!valid(|settings| settings.username = "a".repeat(321)));
+        assert!(!valid(|settings| settings.username = "a\nb".into()));
+    }
     #[test]
     fn unresolved_review_wins_over_successful_handoff() {
         assert_eq!(

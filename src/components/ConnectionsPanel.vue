@@ -155,7 +155,9 @@ async function testConnection() {
             autocomplete="off"
             spellcheck="false"
             placeholder="smtp.example.com" /></label
-        ><label>{{ t('smtpPort') }}<input v-model.number="draft.smtp.port" type="number" min="1" max="65535" /></label
+        ><label
+          >{{ t('smtpPort')
+          }}<input v-model.number="draft.smtp.port" type="number" min="1" max="65535" required /></label
         ><label
           >{{ t('transportSecurity')
           }}<select v-model="draft.smtp.security">
@@ -203,7 +205,11 @@ async function testConnection() {
           @click="savePassword(true)"
         >
           {{ t('removeKey') }}</button
-        ><button type="button" :disabled="settingsDirty || !draft.smtp.enabled" @click="testConnection">
+        ><button
+          type="button"
+          :disabled="settingsDirty || !draft.smtp.enabled || (!!draft.smtp.username && credential === 'missing')"
+          @click="testConnection"
+        >
           <AppIcon name="activity" :size="16" />{{ t('testConnection') }}
         </button>
       </div>

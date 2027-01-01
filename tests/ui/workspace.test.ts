@@ -286,6 +286,17 @@ test('connection saves become clean immediately and discard restores the acknowl
     'smtp.example.test',
   );
 });
+test('a connection without an SMTP port is stopped by the form', async () => {
+  const wrapper = mount(ConnectionsPanel, {
+    props: { settings: structuredClone(EMPTY_WORKBENCH.integrations), credential: 'missing' },
+    global: { plugins: [i18n()] },
+  });
+  wrappers.push(wrapper);
+  const port = wrapper.find('input[max="65535"]');
+  expect((port.element as HTMLInputElement).checkValidity()).toBe(true);
+  await port.setValue('');
+  expect((port.element as HTMLInputElement).checkValidity()).toBe(false);
+});
 test('review reasons and department names stay within the native byte limits', async () => {
   const bytes = (field: { element: Element }) =>
     new TextEncoder().encode((field.element as HTMLTextAreaElement).value).length;
@@ -433,5 +444,26 @@ test('a canceled backup does not repeat the notice of an earlier one', async () 
     await wrapper.find('.dialog-actions .primary').trigger('click');
     await flushPromises();
     expect(wrapper.find('.success-notice').exists()).toBe(created);
+  }
+});
+test('an SMTP account whose password is missing cannot be tested', async () => {
+  const smtp = {
+    ...EMPTY_WORKBENCH.integrations.smtp,
+    enabled: true,
+    host: 'smtp.example.test',
+    from: 'desk@example.test',
+  };
+  for (const [username, credential, disabled] of [
+    ['desk', 'missing', true],
+    ['desk', 'saved', false],
+    ['', 'missing', false],
+  ] as const) {
+    const wrapper = mount(ConnectionsPanel, {
+      props: { settings: { ...EMPTY_WORKBENCH.integrations, smtp: { ...smtp, username } }, credential },
+      global: { plugins: [i18n()] },
+    });
+    wrappers.push(wrapper);
+    const test = wrapper.findAll('button').find((button) => button.text() === en.testConnection)!;
+    expect(test.attributes('disabled') !== undefined).toBe(disabled);
   }
 });
